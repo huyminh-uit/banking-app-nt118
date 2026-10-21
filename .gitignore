@@ -1,0 +1,21 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Cấu hình riêng từng máy, không đẩy lên để 3 người không bị xung đột
+/.idea/
+/app/build
+# Thư mục tạm, không thuộc project
+Claude outputs/

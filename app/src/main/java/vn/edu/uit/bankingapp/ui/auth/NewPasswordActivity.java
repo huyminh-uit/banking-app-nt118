@@ -1,0 +1,125 @@
+package vn.edu.uit.bankingapp.ui.auth;
+
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.activity.EdgeToEdge;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+
+import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
+import vn.edu.uit.bankingapp.utils.AppSettings;
+import vn.edu.uit.bankingapp.utils.Ui;
+
+/** Màn 11: đặt mật khẩu mới, có thanh độ mạnh và danh sách điều kiện. */
+public class NewPasswordActivity extends AppCompatActivity {
+
+    private static final String[] RULES = {
+            "Ít nhất 8 ký tự",
+            "Có chữ hoa và chữ thường",
+            "Có ít nhất 1 chữ số",
+            "Có ký tự đặc biệt (!@#...)"};
+    private static final String[] LEVELS = {"Rất yếu", "Yếu", "Trung bình", "Khá tốt", "Mạnh"};
+    private static final int[] LEVEL_COLORS = {
+            R.color.danger, R.color.danger, R.color.warning, R.color.success, R.color.success};
+
+    private TextInputEditText edtPassword, edtConfirm;
+    private TextInputLayout tilConfirm;
+    private LinearProgressIndicator strengthBar;
+    private TextView tvStrength;
+    private LinearLayout rules;
+    private MaterialButton btnSave;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
+        setContentView(R.layout.activity_new_password);
+        Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.topBar), findViewById(R.id.bottomBar));
+        Ui.topBar(this, "Đặt mật khẩu mới");
+
+        edtPassword = findViewById(R.id.edtPassword);
+        edtConfirm = findViewById(R.id.edtConfirm);
+        tilConfirm = findViewById(R.id.tilConfirm);
+        strengthBar = findViewById(R.id.strengthBar);
+        tvStrength = findViewById(R.id.tvStrength);
+        rules = findViewById(R.id.rules);
+        btnSave = findViewById(R.id.btnSave);
+
+        edtPassword.addTextChangedListener(new TransferActivity.SimpleWatcher(s -> update()));
+        edtConfirm.addTextChangedListener(new TransferActivity.SimpleWatcher(s -> update()));
+        btnSave.setOnClickListener(v -> {
+            AppSettings.setPassword(this, text(edtPassword));   // sau này gọi API đổi mật khẩu ở đây
+            setResult(RESULT_OK);
+            finish();
+        });
+        update();
+    }
+
+    private String text(TextInputEditText e) {
+        return e.getText() == null ? "" : e.getText().toString();
+    }
+
+    private void update() {
+        String p = text(edtPassword);
+        boolean[] met = {
+                p.length() >= 8,
+                p.matches(".*[a-z].*") && p.matches(".*[A-Z].*"),
+                p.matches(".*\\d.*"),
+                p.matches(".*[^A-Za-z0-9].*")};
+
+        int score = 0;
+        rules.removeAllViews();
+        for (int i = 0; i < RULES.length; i++) {
+            if (met[i]) score++;
+            addRule(RULES[i], met[i]);
+        }
+
+        strengthBar.setProgressCompat(score, true);
+        strengthBar.setIndicatorColor(Ui.color(this, LEVEL_COLORS[score]));
+        tvStrength.setText(p.isEmpty() ? "" : "Độ mạnh: " + LEVELS[score]);
+        tvStrength.setTextColor(Ui.color(this, LEVEL_COLORS[score]));
+
+        String confirm = text(edtConfirm);
+        boolean match = !confirm.isEmpty() && confirm.equals(p);
+        tilConfirm.setError(!confirm.isEmpty() && !match ? "Mật khẩu nhập lại không khớp" : null);
+
+        // Bắt buộc đủ 8 ký tự + có số, và đạt ít nhất mức "Khá tốt"
+        btnSave.setEnabled(met[0] && met[2] && score >= 3 && match);
+    }
+
+    private void addRule(String text, boolean ok) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+
+        TextView mark = new TextView(this);
+        mark.setText(ok ? "✓" : "");
+        mark.setGravity(Gravity.CENTER);
+        mark.setTextSize(11);
+        mark.setTextColor(Ui.color(this, R.color.white));
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(Ui.color(this, ok ? R.color.success : R.color.border));
+        mark.setBackground(circle);
+        row.addView(mark, new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18)));
+
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextSize(14);
+        label.setTextColor(Ui.color(this, ok ? R.color.text_primary : R.color.text_muted));
+        label.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        row.addView(label);
+
+        rules.addView(row);
+    }
+}

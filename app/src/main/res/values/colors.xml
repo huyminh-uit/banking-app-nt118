@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Màu thương hiệu -->
+    <color name="primary">#C85A7E</color>
+    <color name="primary_dark">#A8456A</color>
+    <color name="primary_soft">#FCE7EE</color>
+    <color name="accent">#E8769B</color>
+    <color name="accent_soft">#FDEAF0</color>
+    <color name="peach">#FFD4A3</color>
+
+    <!-- Nền và chữ -->
+    <color name="bg_app">#FFF7F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="text_primary">#2B1F26</color>
+    <color name="text_secondary">#6E5C66</color>
+    <color name="text_muted">#A9949F</color>
+    <color name="text_on_dark">#FFFFFF</color>
+    <color name="border">#F1DCE4</color>
+    <color name="divider">#F7EAEF</color>
+
+    <!-- Màu trạng thái -->
+    <color name="success">#12B76A</color>
+    <color name="success_soft">#E8F8F0</color>
+    <color name="danger">#D92D20</color>
+    <color name="danger_soft">#FDECEA</color>
+    <color name="warning">#F79009</color>
+    <color name="warning_soft">#FEF4E6</color>
+    <color name="info">#2E90FA</color>
+    <color name="info_soft">#EAF3FF</color>
+    <color name="ai">#7A5AF8</color>
+    <color name="ai_soft">#F1EEFF</color>
+    <color name="teal">#0BA5A4</color>
+    <color name="teal_soft">#E6F7F7</color>
+    <color name="camera_bg">#0C111D</color>
+
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="cat_other">#EE46BC</color>
+</resources>

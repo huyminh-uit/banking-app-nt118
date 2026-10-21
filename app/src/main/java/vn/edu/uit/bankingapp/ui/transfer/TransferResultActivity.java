@@ -1,0 +1,114 @@
+package vn.edu.uit.bankingapp.ui.transfer;
+
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.Banks;
+import vn.edu.uit.bankingapp.data.Recipients;
+import vn.edu.uit.bankingapp.data.model.TransferRequest;
+import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.Ui;
+
+/** Màn 24 / 95: chuyển tiền thành công. */
+public class TransferResultActivity extends AppCompatActivity {
+
+    private static final String EXTRA_REQ = "req";
+
+    public static Intent intent(Context c, TransferRequest req) {
+        return new Intent(c, TransferResultActivity.class).putExtra(EXTRA_REQ, req);
+    }
+
+    private TransferRequest req;
+    private View cardSave;
+    private MaterialSwitch swSave;
+    private boolean saved = false;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
+        setContentView(R.layout.activity_transfer_result);
+        Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.content), findViewById(R.id.bottomBar));
+
+        req = (TransferRequest) getIntent().getSerializableExtra(EXTRA_REQ);
+        if (req == null) {
+            finish();
+            return;
+        }
+        Banks.Bank bank = Banks.find(req.bankCode);
+
+        Date now = new Date();
+        String time = new SimpleDateFormat("HH:mm · EEEE, dd/MM/yyyy", Ui.VI).format(now);
+        String txCode = new SimpleDateFormat("'FT'yyDDD HHmm ss", Locale.US).format(now);
+        String amount = Format.money(req.amount) + " VND";
+
+        ((TextView) findViewById(R.id.tvAmount)).setText(amount);
+        ((TextView) findViewById(R.id.tvTime)).setText(time);
+
+        LinearLayout rows = findViewById(R.id.rows);
+        Ui.addRow(getLayoutInflater(), rows, "Người nhận", req.receiverName);
+        Ui.addRow(getLayoutInflater(), rows, "Số tài khoản", Ui.groupAccount(req.accountNo));
+        Ui.addRow(getLayoutInflater(), rows, "Ngân hàng", bank.shortName);
+        Ui.addRow(getLayoutInflater(), rows, "Nội dung", req.note);
+        Ui.addRow(getLayoutInflater(), rows, "Mã giao dịch", txCode);
+
+        findViewById(R.id.cardFace).setVisibility(req.faceVerified ? View.VISIBLE : View.GONE);
+
+        cardSave = findViewById(R.id.cardSave);
+        swSave = findViewById(R.id.swSave);
+        if (Recipients.isSaved(this, req.accountNo, req.bankCode)) cardSave.setVisibility(View.GONE);
+
+        findViewById(R.id.btnShare).setOnClickListener(v -> {
+            String text = "Chuyển tiền thành công " + amount
+                    + "\nNgười nhận: " + req.receiverName + " (" + bank.shortName + ")"
+                    + "\nNội dung: " + req.note
+                    + "\nMã giao dịch: " + txCode
+                    + "\nThời gian: " + time;
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(send, "Chia sẻ giao dịch"));
+        });
+        findViewById(R.id.btnReceipt).setOnClickListener(v ->
+                Toast.makeText(this, "Tải biên lai: đang làm", Toast.LENGTH_SHORT).show());
+
+        findViewById(R.id.btnNew).setOnClickListener(v -> {
+            saveIfNeeded();
+            TransferActivity.open(this, null);
+            finish();
+        });
+        findViewById(R.id.btnHome).setOnClickListener(v -> {
+            saveIfNeeded();
+            finish();
+        });
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                saveIfNeeded();
+                finish();
+            }
+        });
+    }
+
+    /** Bật "Lưu người nhận" thì thêm vào danh bạ (màn 21). */
+    private void saveIfNeeded() {
+        if (saved || cardSave.getVisibility() != View.VISIBLE || !swSave.isChecked()) return;
+        Recipients.save(this, new Recipients.Recipient(req.receiverName, req.accountNo, req.bankCode));
+        saved = true;
+        Toast.makeText(this, "Đã lưu " + req.receiverName + " vào danh bạ", Toast.LENGTH_SHORT).show();
+    }
+}

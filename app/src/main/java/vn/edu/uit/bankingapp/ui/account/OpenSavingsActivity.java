@@ -1,0 +1,234 @@
+package vn.edu.uit.bankingapp.ui.account;
+
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.RadioGroup;
+import android.widget.TextView;
+
+import androidx.activity.EdgeToEdge;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
+import java.util.Locale;
+
+import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.Savings;
+import vn.edu.uit.bankingapp.utils.Format;
+
+public class OpenSavingsActivity extends AppCompatActivity {
+
+    private static final Locale VI = Locale.forLanguageTag("vi-VN");
+    private static final long MIN_AMOUNT = 1_000_000;
+
+    // Kỳ hạn (tháng) và lãi suất (%/năm) — sau này lấy từ backend
+    private static final int[] MONTHS = {1, 3, 6, 12};
+    private static final double[] RATES = {3.0, 4.5, 5.2, 5.8};
+
+    private final List<MaterialCardView> termCards = new ArrayList<>();
+    private int selected = 3; // mặc định 12 tháng
+    private boolean formatting = false;
+
+    private TextInputLayout tilAmount;
+    private TextInputEditText edtAmount;
+    private LinearLayout summaryRows;
+    private RadioGroup rgInterest;
+    private MaterialSwitch swRenew;
+    private MaterialButton btnOpen;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
+        setContentView(R.layout.activity_open_savings);
+
+        View topBar = findViewById(R.id.topBar);
+        View bottomBar = findViewById(R.id.bottomBar);
+        int baseBottom = bottomBar.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            topBar.setPadding(0, bars.top, 0, 0);
+            bottomBar.setPadding(bottomBar.getPaddingLeft(), bottomBar.getPaddingTop(),
+                    bottomBar.getPaddingRight(), baseBottom + Math.max(bars.bottom, ime.bottom));
+            return insets;
+        });
+
+        tilAmount = findViewById(R.id.tilAmount);
+        edtAmount = findViewById(R.id.edtAmount);
+        summaryRows = findViewById(R.id.summaryRows);
+        rgInterest = findViewById(R.id.rgInterest);
+        swRenew = findViewById(R.id.swRenew);
+        btnOpen = findViewById(R.id.btnOpen);
+
+        tilAmount.setHelperText("Số dư khả dụng: " + Format.money(MockData.BALANCE) + " VND");
+
+        // Tự thêm dấu chấm khi gõ số tiền
+        edtAmount.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (formatting) return;
+                formatting = true;
+                String d = s.toString().replaceAll("\\D", "");
+                if (d.length() > 12) d = d.substring(0, 12);
+                String pretty = d.isEmpty() ? "" : Format.money(Long.parseLong(d));
+                s.replace(0, s.length(), pretty);
+                edtAmount.setSelection(edtAmount.length());
+                formatting = false;
+                updateSummary();
+            }
+        });
+
+        // 4 ô kỳ hạn (dùng lại layout ô mệnh giá của màn Nạp ĐT)
+        LinearLayout termRow = findViewById(R.id.termRow);
+        for (int i = 0; i < MONTHS.length; i++) {
+            MaterialCardView card = (MaterialCardView) getLayoutInflater()
+                    .inflate(R.layout.item_topup_amount, termRow, false);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.setMarginStart(dp(8));
+            card.setLayoutParams(lp);
+
+            TextView tvValue = card.findViewById(R.id.tvValue);
+            tvValue.setText(MONTHS[i] + " tháng");
+            tvValue.setTextSize(15);
+            tvValue.setTypeface(Typeface.create(tvValue.getTypeface(), Typeface.NORMAL));
+            ((TextView) card.findViewById(R.id.tvPrice)).setText(rateText(RATES[i]));
+
+            int index = i;
+            card.setOnClickListener(v -> selectTerm(index));
+            termRow.addView(card);
+            termCards.add(card);
+        }
+
+        rgInterest.setOnCheckedChangeListener((g, id) -> updateSummary());
+        btnOpen.setOnClickListener(v -> confirm());
+        findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+
+        edtAmount.setText("3000000");
+        selectTerm(selected);
+    }
+
+    private void selectTerm(int index) {
+        selected = index;
+        for (int i = 0; i < termCards.size(); i++) {
+            MaterialCardView card = termCards.get(i);
+            boolean sel = (i == index);
+            card.setStrokeColor(color(sel ? R.color.primary : R.color.border));
+            card.setStrokeWidth(dp(sel ? 2 : 1));
+            card.setCardBackgroundColor(color(sel ? R.color.primary_soft : R.color.white));
+            ((TextView) card.findViewById(R.id.tvValue))
+                    .setTextColor(color(sel ? R.color.primary_dark : R.color.text_primary));
+            ((TextView) card.findViewById(R.id.tvPrice))
+                    .setTextColor(color(sel ? R.color.primary : R.color.text_muted));
+        }
+        updateSummary();
+    }
+
+    private long amount() {
+        String d = edtAmount.getText() == null ? "" : edtAmount.getText().toString().replaceAll("\\D", "");
+        return d.isEmpty() ? 0 : Long.parseLong(d);
+    }
+
+    private long interest() {
+        return Math.round(amount() * RATES[selected] / 100.0 * MONTHS[selected] / 12.0);
+    }
+
+    private String maturityDate() {
+        Calendar c = Calendar.getInstance();
+        c.add(Calendar.MONTH, MONTHS[selected]);
+        return new SimpleDateFormat("dd/MM/yyyy", VI).format(c.getTime());
+    }
+
+    private void updateSummary() {
+        if (summaryRows == null) return;
+        long amount = amount();
+
+        String error = null;
+        if (amount > 0 && amount < MIN_AMOUNT) {
+            error = "Số tiền gửi tối thiểu " + Format.money(MIN_AMOUNT) + " VND";
+        } else if (amount > MockData.BALANCE) {
+            error = "Vượt quá số dư khả dụng";
+        }
+        tilAmount.setError(error);
+        btnOpen.setEnabled(error == null && amount >= MIN_AMOUNT);
+
+        summaryRows.removeAllViews();
+        addRow("Nguồn tiền", MockData.ACCOUNT_NUMBER);
+        addRow("Ngày đáo hạn", maturityDate());
+        addRow("Lãi dự kiến", "+" + Format.money(interest()) + " VND")
+                .setTextColor(color(R.color.success));
+    }
+
+    private TextView addRow(String label, String value) {
+        View row = getLayoutInflater().inflate(R.layout.item_detail_row, summaryRows, false);
+        ((TextView) row.findViewById(R.id.tvLabel)).setText(label);
+        TextView tv = row.findViewById(R.id.tvValue);
+        tv.setText(value);
+        summaryRows.addView(row);
+        return tv;
+    }
+
+    private void confirm() {
+        boolean monthly = rgInterest.getCheckedRadioButtonId() == R.id.rbMonthly;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Xác nhận mở sổ")
+                .setMessage("Số tiền: " + Format.money(amount()) + " VND"
+                        + "\nKỳ hạn: " + MONTHS[selected] + " tháng · " + rateText(RATES[selected]) + "/năm"
+                        + "\nNhận lãi: " + (monthly ? "Hằng tháng" : "Cuối kỳ")
+                        + "\nĐáo hạn: " + maturityDate()
+                        + "\nLãi dự kiến: +" + Format.money(interest()) + " VND"
+                        + "\nTự động tái tục: " + (swRenew.isChecked() ? "Có" : "Không"))
+                .setNegativeButton("Huỷ", null)
+                .setPositiveButton("Mở sổ", (d, w) -> showSuccess())
+                .show();
+    }
+
+    private void showSuccess() {
+        boolean monthly = rgInterest.getCheckedRadioButtonId() == R.id.rbMonthly;
+        Savings.Book book = Savings.open(this, MONTHS[selected], RATES[selected], amount(),
+                monthly, swRenew.isChecked());
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Mở sổ thành công")
+                .setMessage("Sổ " + book.code + " · " + Format.money(book.amount) + " VND"
+                        + "\nKỳ hạn " + book.months + " tháng, đáo hạn " + maturityDate())
+                .setNegativeButton("Xong", (d, w) -> finish())
+                .setPositiveButton("Xem sổ", (d, w) -> {
+                    SavingsDetailActivity.open(this, book.code);
+                    finish();
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    private String rateText(double rate) {
+        return String.format(VI, "%.1f%%", rate);
+    }
+
+    private int color(int res) {
+        return ContextCompat.getColor(this, res);
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

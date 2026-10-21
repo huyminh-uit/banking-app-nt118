@@ -1,0 +1,61 @@
+package vn.edu.uit.bankingapp.ui.ekyc;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.util.AttributeSet;
+import android.view.View;
+
+import androidx.annotation.Nullable;
+
+/** Khung chữ nhật đúng tỉ lệ thẻ CCCD (85,6 x 54 mm), làm tối phần bên ngoài. */
+public class CardOverlayView extends View {
+
+    private static final float CARD_RATIO = 85.6f / 54f;
+
+    private final Paint dim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF frame = new RectF();
+    private final Path path = new Path();
+    private final float d;
+
+    public CardOverlayView(Context context, @Nullable AttributeSet attrs) {
+        super(context, attrs);
+        d = getResources().getDisplayMetrics().density;
+        dim.setColor(Color.parseColor("#99000000"));
+        border.setStyle(Paint.Style.STROKE);
+        border.setStrokeWidth(3 * d);
+        border.setColor(Color.WHITE);
+    }
+
+    /** Vị trí khung (để đặt chữ hướng dẫn ngay trên khung). */
+    public RectF frame() {
+        return frame;
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        float width = w * 0.86f;
+        float height = width / CARD_RATIO;
+        float left = (w - width) / 2f;
+        float top = h * 0.40f - height / 2f;
+        frame.set(left, top, left + width, top + height);
+
+        float r = 16 * d;
+        path.reset();
+        path.setFillType(Path.FillType.EVEN_ODD);
+        path.addRect(0, 0, w, h, Path.Direction.CW);
+        path.addRoundRect(frame, r, r, Path.Direction.CW);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        canvas.drawPath(path, dim);
+        canvas.drawRoundRect(frame, 16 * d, 16 * d, border);
+    }
+}

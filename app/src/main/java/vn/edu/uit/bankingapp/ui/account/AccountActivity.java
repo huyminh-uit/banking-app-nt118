@@ -1,0 +1,107 @@
+package vn.edu.uit.bankingapp.ui.account;
+
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.EdgeToEdge;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.widget.ImageViewCompat;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.Savings;
+import vn.edu.uit.bankingapp.ui.SubScreenActivity;
+import vn.edu.uit.bankingapp.utils.AppSettings;
+import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.Ui;
+
+/** Màn 18: tài khoản của tôi — thẻ, tổng tài sản, các tài khoản/sổ. */
+public class AccountActivity extends AppCompatActivity {
+
+    private final List<TextView> amountViews = new ArrayList<>();
+    private final List<Long> amounts = new ArrayList<>();
+    private boolean hidden;
+    private ImageButton btnEye;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
+        setContentView(R.layout.activity_account);
+        Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.topBar), findViewById(R.id.content));
+        Ui.topBar(this, "Tài khoản của tôi");
+
+        // Chip vàng trên thẻ
+        GradientDrawable chip = new GradientDrawable();
+        chip.setColor(Color.parseColor("#F4C66B"));
+        chip.setCornerRadius(Ui.dp(this, 6));
+        findViewById(R.id.cardChip).setBackground(chip);
+
+        ((TextView) findViewById(R.id.tvCardNo)).setText("••••  ••••  ••••  3847");
+        ((TextView) findViewById(R.id.tvHolder)).setText(MockData.OWNER_NAME);
+
+        // Tổng tài sản
+        amountViews.add(findViewById(R.id.tvTotal));
+        amounts.add(MockData.BALANCE + Savings.total(this));
+
+        // Danh sách tài khoản
+        LinearLayout list = findViewById(R.id.accounts);
+        addAccount(list, R.drawable.ic_card, R.color.primary, R.color.primary_soft,
+                "Tài khoản thanh toán", MockData.ACCOUNT_NUMBER + " · Mặc định", MockData.BALANCE,
+                v -> SubScreenActivity.open(this, SubScreenActivity.SCREEN_HISTORY));
+        for (Savings.Book b : Savings.list(this)) {
+            addAccount(list, R.drawable.ic_savings, R.color.teal, R.color.teal_soft,
+                    b.name(), String.format(Ui.VI, "%s · %.1f%%/năm", b.code, b.rate), b.amount,
+                    v -> SavingsDetailActivity.open(this, b.code));
+        }
+
+        findViewById(R.id.btnOpenSavings).setOnClickListener(v ->
+                startActivity(new Intent(this, OpenSavingsActivity.class)));
+
+        btnEye = findViewById(R.id.btnEye);
+        btnEye.setOnClickListener(v -> {
+            hidden = !hidden;
+            render();
+        });
+        hidden = AppSettings.isHideBalance(this);
+        render();
+    }
+
+    private void addAccount(LinearLayout list, int icon, int color, int soft, String title, String sub,
+                            long amount, View.OnClickListener click) {
+        View row = getLayoutInflater().inflate(R.layout.item_account_row, list, false);
+        row.findViewById(R.id.iconBox).setBackgroundTintList(Ui.tint(this, soft));
+        ImageView iv = row.findViewById(R.id.ivIcon);
+        iv.setImageResource(icon);
+        ImageViewCompat.setImageTintList(iv, Ui.tint(this, color));
+        ((TextView) row.findViewById(R.id.tvTitle)).setText(title);
+        ((TextView) row.findViewById(R.id.tvSub)).setText(sub);
+        amountViews.add(row.findViewById(R.id.tvAmount));
+        amounts.add(amount);
+        row.setOnClickListener(click);
+        list.addView(row);
+    }
+
+    /** Hiện hoặc che tất cả số tiền. */
+    private void render() {
+        for (int i = 0; i < amountViews.size(); i++) {
+            amountViews.get(i).setText(hidden ? "••••••" : Format.money(amounts.get(i)));
+        }
+        btnEye.setImageResource(hidden ? R.drawable.ic_eye_off : R.drawable.ic_eye);
+    }
+
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+}
