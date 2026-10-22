@@ -114,4 +114,39 @@
         <item name="thumbIcon">@drawable/ic_empty</item>
     </style>
 
+    <!-- ===== ĐỢT C, D: tiêu đề nhóm, nhãn ô nhập, hộp lưu ý ===== -->
+    <style name="BankText.Section">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/text_muted</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:layout_marginTop">18dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+    </style>
+    <style name="BankText.Label">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:layout_marginTop">14dp</item>
+        <item name="android:layout_marginBottom">6dp</item>
+    </style>
+    <!-- Hộp lưu ý: TextView có icon bên trái, đổi màu bằng backgroundTint + drawableTint -->
+    <style name="BankInfoBox">
+        <item name="android:background">@drawable/bg_icon_soft</item>
+        <item name="android:backgroundTint">@color/info_soft</item>
+        <item name="android:drawableStart">@drawable/ic_shield</item>
+        <item name="android:drawableTint">@color/info</item>
+        <item name="android:drawablePadding">10dp</item>
+        <item name="android:padding">14dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+        <item name="android:layout_marginTop">14dp</item>
+    </style>
+    <style name="BankCheckBox" parent="Widget.Material3.CompoundButton.CheckBox">
+        <item name="buttonTint">@color/primary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+    </style>
+
 </resources>

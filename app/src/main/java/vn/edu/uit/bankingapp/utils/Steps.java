@@ -14,6 +14,14 @@ public final class Steps {
 
     private Steps() {}
 
+    /** Như show(root, current) nhưng đổi chữ 3 bước, vd. "Thông tin", "Xác nhận", "Hoàn tất". */
+    public static void show(View root, int current, String... labels) {
+        for (int i = 0; i < labels.length && i < 3; i++) {
+            ((TextView) root.findViewById(LABELS[i])).setText(labels[i]);
+        }
+        show(root, current);
+    }
+
     public static void show(View root, int current) {
         View steps = root.findViewById(R.id.steps);
         if (steps == null) return;

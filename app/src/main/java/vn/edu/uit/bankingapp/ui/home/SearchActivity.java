@@ -28,6 +28,13 @@ import java.util.List;
 import java.util.Locale;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.ui.wallet.WalletsActivity;
+import vn.edu.uit.bankingapp.data.Cards;
+import vn.edu.uit.bankingapp.data.Loans;
+import vn.edu.uit.bankingapp.ui.card.CardProductActivity;
+import vn.edu.uit.bankingapp.ui.card.MyCardsActivity;
+import vn.edu.uit.bankingapp.ui.loan.LoanProductActivity;
+import vn.edu.uit.bankingapp.ui.loan.LoansActivity;
 import vn.edu.uit.bankingapp.ui.profile.ChangePasswordActivity;
 import vn.edu.uit.bankingapp.ui.profile.ProfileInfoActivity;
 import vn.edu.uit.bankingapp.ui.profile.TransferLimitActivity;
@@ -125,6 +132,20 @@ public class SearchActivity extends AppCompatActivity {
                 () -> open(ScanQrActivity.class));
         add("Chức năng", "Thông báo", "thong bao bien dong",
                 () -> open(NotificationsActivity.class));
+        add("Chức năng", "Thẻ của tôi", "the ghi no napas visa khoa the",
+                () -> MyCardsActivity.open(this));
+        add("Chức năng", "Mở thẻ Visa", "mo the visa quoc te ghi no",
+                () -> CardProductActivity.open(this, Cards.VISA));
+        add("Chức năng", "Thẻ tín dụng Visa Platinum", "the tin dung credit platinum",
+                () -> CardProductActivity.open(this, Cards.PLATINUM));
+        add("Chức năng", "Vay", "vay von khoan vay cua toi tra no",
+                () -> LoansActivity.open(this));
+        add("Chức năng", "Vay tiêu dùng", "vay tieu dung tin chap",
+                () -> LoanProductActivity.open(this, Loans.CONSUMER));
+        add("Chức năng", "Vay kinh doanh", "vay kinh doanh ho kinh doanh",
+                () -> LoanProductActivity.open(this, Loans.BUSINESS));
+        add("Chức năng", "Liên kết ví điện tử", "lien ket vi dien tu momo zalopay vnpay shopeepay",
+                () -> open(WalletsActivity.class));
         add("Chức năng", "Tất cả dịch vụ", "dich vu tien ich xem them the vay vi",
                 () -> open(AllServicesActivity.class));
         add("Chức năng", "Trung tâm hỗ trợ", "ho tro tong dai cham soc khach hang tra soat",

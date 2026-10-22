@@ -33,6 +33,9 @@ public class OtpActivity extends AppCompatActivity {
 
     private static final String EXTRA_TARGET = "target";
     private static final String EXTRA_STEPS = "steps";
+    private static final String EXTRA_CONTRACT = "contract";
+    private static final String EXTRA_TOP = "top";
+    private static final String EXTRA_SUB = "sub";
     private static final int RESEND_SECONDS = 60;
     private static final int MAX_WRONG = 5;
 
@@ -44,6 +47,16 @@ public class OtpActivity extends AppCompatActivity {
     /** Màn 55: OTP trong luồng đổi mật khẩu, có thanh 3 bước. */
     public static Intent intentSteps(Context c, String phone) {
         return intent(c, phone).putExtra(EXTRA_STEPS, true);
+    }
+
+    /** Màn 76: ký hợp đồng tín dụng điện tử bằng OTP. */
+    public static Intent intentContract(Context c, String phone) {
+        return intent(c, phone).putExtra(EXTRA_CONTRACT, true);
+    }
+
+    /** OTP với tiêu đề và lời nhắn riêng; sub có "%s" để chèn số điện thoại đã che (vd. màn 86). */
+    public static Intent intentCustom(Context c, String phone, String topTitle, String sub) {
+        return intent(c, phone).putExtra(EXTRA_TOP, topTitle).putExtra(EXTRA_SUB, sub);
     }
 
     private final SecureRandom random = new SecureRandom();
@@ -73,6 +86,27 @@ public class OtpActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.tvSub)).setText("Mã OTP gồm 6 số đã gửi tới "
                 + (isEmail ? "email" : "số điện thoại") + "\n" + mask(target));
         findViewById(R.id.iconBox).setBackgroundTintList(Ui.tint(this, R.color.primary_soft));
+
+        String customTop = getIntent().getStringExtra(EXTRA_TOP);
+        if (customTop != null) {
+            Ui.topBar(this, customTop);
+            ((TextView) findViewById(R.id.tvTitle)).setText("Nhập mã OTP");
+            String d = Ui.digits(target);
+            String masked = d.length() == 10 ? d.substring(0, 4) + " ••• " + d.substring(7) : mask(target);
+            String sub = getIntent().getStringExtra(EXTRA_SUB);
+            ((TextView) findViewById(R.id.tvSub)).setText(sub == null ? masked : String.format(sub, masked));
+        }
+
+        if (getIntent().getBooleanExtra(EXTRA_CONTRACT, false)) {
+            Ui.topBar(this, "Ký hợp đồng điện tử");
+            ((TextView) findViewById(R.id.tvTitle)).setText("Nhập mã OTP");
+            String d = Ui.digits(target);
+            String masked = d.length() == 10 ? d.substring(0, 4) + " ••• " + d.substring(7) : mask(target);
+            ((TextView) findViewById(R.id.tvSub)).setText("Mã 6 số đã gửi đến " + masked
+                    + ". Nhập mã đồng nghĩa với việc bạn ký Hợp đồng tín dụng điện tử.");
+            ((android.widget.ImageView) findViewById(R.id.ivIcon)).setImageResource(R.drawable.ic_edit);
+            ((MaterialButton) findViewById(R.id.btnConfirm)).setText("Ký hợp đồng");
+        }
 
         if (getIntent().getBooleanExtra(EXTRA_STEPS, false)) {
             Steps.show(root, 2);

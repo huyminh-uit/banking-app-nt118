@@ -7,7 +7,6 @@ import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
@@ -20,12 +19,19 @@ import java.util.ArrayList;
 import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.ui.SubScreenActivity;
+import vn.edu.uit.bankingapp.ui.wallet.WalletsActivity;
+import vn.edu.uit.bankingapp.data.Cards;
+import vn.edu.uit.bankingapp.data.Loans;
+import vn.edu.uit.bankingapp.ui.card.CardProductActivity;
+import vn.edu.uit.bankingapp.ui.card.MyCardsActivity;
+import vn.edu.uit.bankingapp.ui.loan.LoanProductActivity;
+import vn.edu.uit.bankingapp.ui.loan.LoansActivity;
 import vn.edu.uit.bankingapp.ui.account.SavingsActivity;
 import vn.edu.uit.bankingapp.ui.notification.NotificationsActivity;
 import vn.edu.uit.bankingapp.ui.payment.BillPaymentActivity;
 import vn.edu.uit.bankingapp.ui.payment.TopUpActivity;
 import vn.edu.uit.bankingapp.ui.qr.MyQrActivity;
-import vn.edu.uit.bankingapp.ui.stats.AiAnalysisActivity;
 import vn.edu.uit.bankingapp.ui.support.HelpCenterActivity;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity.SimpleWatcher;
@@ -89,33 +95,33 @@ public class AllServicesActivity extends AppCompatActivity {
 
         sections.add(new Section("THẺ")
                 .add(new Item("Thẻ của tôi", R.drawable.ic_card, R.color.primary, R.color.primary_soft,
-                        () -> soon("Thẻ của tôi")))
+                        () -> MyCardsActivity.open(this)))
                 .add(new Item("Thẻ nội địa", R.drawable.ic_card, R.color.info, R.color.info_soft,
-                        () -> soon("Thẻ nội địa")))
+                        () -> CardProductActivity.open(this, Cards.NAPAS)))
                 .add(new Item("Thẻ Visa", R.drawable.ic_language, R.color.info, R.color.info_soft,
-                        () -> soon("Thẻ Visa")))
+                        () -> CardProductActivity.open(this, Cards.VISA)))
                 .add(new Item("Thẻ tín dụng", R.drawable.ic_wallet, R.color.warning, R.color.warning_soft,
-                        () -> soon("Thẻ tín dụng"))));
+                        () -> CardProductActivity.open(this, Cards.PLATINUM))));
 
         sections.add(new Section("VAY & TIẾT KIỆM")
                 .add(new Item("Tiết kiệm", R.drawable.ic_savings, R.color.success, R.color.success_soft,
                         () -> open(SavingsActivity.class)))
                 .add(new Item("Tiêu dùng", R.drawable.ic_user, R.color.primary, R.color.primary_soft,
-                        () -> soon("Vay tiêu dùng")))
+                        () -> LoanProductActivity.open(this, Loans.CONSUMER)))
                 .add(new Item("Kinh doanh", R.drawable.ic_trend, R.color.teal, R.color.teal_soft,
-                        () -> soon("Vay kinh doanh")))
+                        () -> LoanProductActivity.open(this, Loans.BUSINESS)))
                 .add(new Item("Vay", R.drawable.ic_calendar, R.color.primary, R.color.primary_soft,
-                        () -> soon("Vay"))));
+                        () -> LoansActivity.open(this))));
 
         sections.add(new Section("TIỆN ÍCH")
                 .add(new Item("Thống kê AI", R.drawable.ic_chart, R.color.ai, R.color.ai_soft,
-                        () -> open(AiAnalysisActivity.class)))
+                        () -> SubScreenActivity.open(this, SubScreenActivity.SCREEN_STATS)))
                 .add(new Item("Hỗ trợ", R.drawable.ic_help, R.color.cat_other, R.color.accent_soft,
                         () -> open(HelpCenterActivity.class)))
                 .add(new Item("Ưu đãi", R.drawable.ic_gift, R.color.primary, R.color.primary_soft,
                         () -> open(NotificationsActivity.class)))
                 .add(new Item("Liên kết ví", R.drawable.ic_wallet, R.color.teal, R.color.teal_soft,
-                        () -> soon("Liên kết ví"))));
+                        () -> open(WalletsActivity.class))));
 
         build();
 
@@ -211,7 +217,4 @@ public class AllServicesActivity extends AppCompatActivity {
         startActivity(new Intent(this, screen));
     }
 
-    private void soon(String what) {
-        Toast.makeText(this, what + ": sắp ra mắt", Toast.LENGTH_SHORT).show();
-    }
 }

@@ -22,6 +22,11 @@
             android:paddingTop="32dp"
             android:paddingBottom="16dp">
 
+            <!-- Ô ví ⟷ Banking App (màn 87), mặc định ẩn -->
+            <include
+                layout="@layout/view_link_pair"
+                android:visibility="gone" />
+
             <FrameLayout
                 android:id="@+id/resultCircle"
                 android:layout_width="76dp"
@@ -64,6 +69,15 @@
                 android:gravity="center"
                 android:lineSpacingExtra="2dp" />
 
+            <!-- Hình thẻ (màn 66 mở thẻ thành công) -->
+            <vn.edu.uit.bankingapp.ui.card.CardFaceView
+                android:id="@+id/cardFace"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="24dp"
+                android:layout_marginTop="18dp"
+                android:visibility="gone" />
+
             <com.google.android.material.card.MaterialCardView
                 style="@style/BankCard"
                 android:layout_width="match_parent"
@@ -77,6 +91,23 @@
                     android:orientation="vertical"
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="10dp" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Các bước xử lý hồ sơ (màn 69, 77) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardTimeline"
+                style="@style/BankCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/timeline"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp" />
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Tự động thanh toán (chỉ hoá đơn) -->
