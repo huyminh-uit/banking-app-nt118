@@ -15,15 +15,18 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.chip.ChipGroup;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import java.util.ArrayList;
 import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Banks;
-import vn.edu.uit.bankingapp.data.MockData;
-import vn.edu.uit.bankingapp.data.Recipients;
-import vn.edu.uit.bankingapp.data.model.Transaction;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.model.TransferRequest;
+import vn.edu.uit.bankingapp.ui.account.SavingsDetailActivity;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /** Màn 21: danh bạ người nhận. Mở từ màn Chuyển tiền thì chọn xong trả kết quả về. */
@@ -49,6 +52,11 @@ public class ContactsActivity extends AppCompatActivity {
     private int filter = FILTER_ALL;
     private LinearLayout sections;
 
+    private List<Dto.Recipient> saved = new ArrayList<>();
+    private List<Dto.Recipient> recent = new ArrayList<>();
+    private List<Dto.Savings> books = new ArrayList<>();
+    private boolean loaded = false;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -63,9 +71,15 @@ public class ContactsActivity extends AppCompatActivity {
         ImageButton btnAdd = findViewById(R.id.btnTopAction);
         btnAdd.setImageResource(R.drawable.ic_plus);
         btnAdd.setVisibility(View.VISIBLE);
-        btnAdd.setOnClickListener(v -> Toast.makeText(this,
-                "Chuyển tiền tới người mới rồi bật \"Lưu người nhận\" để thêm vào danh bạ",
-                Toast.LENGTH_LONG).show());
+        btnAdd.setOnClickListener(v -> {
+            // Thêm người nhận mới = nhập số tài khoản ở màn Chuyển tiền rồi bật "Lưu người nhận"
+            if (pickMode) {
+                finish();
+            } else {
+                TransferActivity.open(this, null);
+                finish();
+            }
+        });
 
         EditText edtSearch = findViewById(R.id.edtSearch);
         edtSearch.addTextChangedListener(new TransferActivity.SimpleWatcher(s -> {
@@ -82,6 +96,27 @@ public class ContactsActivity extends AppCompatActivity {
         });
 
         render();
+        load();
+    }
+
+    private void load() {
+        Api.call(this, Api.get().recipients(), list -> {
+            saved = list;
+            loaded = true;
+            render();
+        }, e -> {
+            loaded = true;
+            render();
+            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show();
+        });
+        Api.call(this, Api.get().recentRecipients(), list -> {
+            recent = list;
+            render();
+        }, e -> { });
+        Api.call(this, Api.get().savings(), list -> {
+            books = list;
+            render();
+        }, e -> { });
     }
 
     private void render() {
@@ -89,31 +124,40 @@ public class ContactsActivity extends AppCompatActivity {
         int shown = 0;
 
         if (filter == FILTER_RECENT) {
-            List<Recipients.Recipient> recent = filter(recent());
-            if (!recent.isEmpty()) {
-                addSection("Gần đây", recent);
-                shown += recent.size();
+            List<Dto.Recipient> r = filter(recent);
+            if (!r.isEmpty()) {
+                addSection("Gần đây", r, false);
+                shown += r.size();
             }
         } else {
-            List<Recipients.Recipient> saved = filter(Recipients.saved(this));
-            if (!saved.isEmpty()) {
-                addSection("Đã lưu (" + saved.size() + ")", saved);
-                shown += saved.size();
+            List<Dto.Recipient> s = filter(saved);
+            if (!s.isEmpty()) {
+                addSection("Đã lưu (" + s.size() + ")", s, true);
+                shown += s.size();
             }
         }
 
-        // Tài khoản của tôi (chỉ hiện ở "Tất cả")
-        if (filter == FILTER_ALL && (query.isEmpty() || Ui.norm("vuong huy minh tk-0081 tiet kiem").contains(query))) {
-            addHeader("Tài khoản của tôi");
-            LinearLayout list = addCard();
-            addRow(list, MockData.OWNER_NAME, "Sổ tiết kiệm 6 tháng · TK-0081", R.color.peach, R.color.primary_dark,
-                    v -> Toast.makeText(this, "Nộp thêm vào sổ tiết kiệm: chưa hỗ trợ", Toast.LENGTH_SHORT).show());
-            shown++;
+        // Sổ tiết kiệm của tôi (chỉ hiện ở "Tất cả")
+        if (filter == FILTER_ALL && !books.isEmpty()) {
+            LinearLayout list = null;
+            for (Dto.Savings b : books) {
+                String sub = "Sổ tiết kiệm " + b.months + " tháng · " + b.code;
+                if (!query.isEmpty() && !Ui.norm(sub).contains(query)) continue;
+                if (list == null) {
+                    addHeader("Tài khoản của tôi");
+                    list = addCard();
+                }
+                addRow(list, AccountStore.ownerName(), sub, R.color.peach, R.color.primary_dark,
+                        v -> SavingsDetailActivity.open(this, b.code), null);
+                shown++;
+            }
         }
 
-        if (shown == 0) {
+        if (shown == 0 && loaded) {
             TextView empty = new TextView(this);
-            empty.setText("Không có người nhận phù hợp");
+            empty.setText(saved.isEmpty() && query.isEmpty()
+                    ? "Chưa có người nhận nào. Chuyển tiền rồi bật \"Lưu người nhận\" để thêm vào danh bạ."
+                    : "Không có người nhận phù hợp");
             empty.setTextColor(Ui.color(this, R.color.text_secondary));
             empty.setPadding(0, Ui.dp(this, 32), 0, 0);
             empty.setGravity(android.view.Gravity.CENTER);
@@ -122,36 +166,40 @@ public class ContactsActivity extends AppCompatActivity {
         }
     }
 
-    /** Người nhận gần đây = người đã nhận tiền trong lịch sử giao dịch. */
-    private List<Recipients.Recipient> recent() {
-        List<Recipients.Recipient> out = new ArrayList<>();
-        for (Recipients.Recipient r : Recipients.saved(this)) {
-            for (Transaction t : MockData.getTransactions()) {
-                if (!t.isIn && t.name.equals(r.name)) {
-                    out.add(r);
-                    break;
-                }
-            }
-        }
-        return out;
-    }
-
-    private List<Recipients.Recipient> filter(List<Recipients.Recipient> list) {
+    private List<Dto.Recipient> filter(List<Dto.Recipient> list) {
         if (query.isEmpty()) return list;
-        List<Recipients.Recipient> out = new ArrayList<>();
-        for (Recipients.Recipient r : list) {
+        List<Dto.Recipient> out = new ArrayList<>();
+        for (Dto.Recipient r : list) {
             if (Ui.norm(r.name).contains(query) || r.accountNo.contains(query.replace(" ", ""))) out.add(r);
         }
         return out;
     }
 
-    private void addSection(String title, List<Recipients.Recipient> list) {
+    private void addSection(String title, List<Dto.Recipient> list, boolean deletable) {
         addHeader(title);
         LinearLayout card = addCard();
-        for (Recipients.Recipient r : list) {
+        for (Dto.Recipient r : list) {
             String sub = Ui.groupAccount(r.accountNo) + " · " + Banks.find(r.bankCode).shortName;
-            addRow(card, r.name, sub, Ui.avatarColor(r.name), R.color.white, v -> choose(r));
+            addRow(card, r.name, sub, Ui.avatarColor(r.name), R.color.white, v -> choose(r),
+                    deletable ? v -> {
+                        confirmDelete(r);
+                        return true;
+                    } : null);
         }
+    }
+
+    /** Giữ lâu 1 người đã lưu để xoá khỏi danh bạ. */
+    private void confirmDelete(Dto.Recipient r) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Xoá khỏi danh bạ?")
+                .setMessage(r.name + "\n" + Ui.groupAccount(r.accountNo) + " · " + Banks.find(r.bankCode).shortName)
+                .setNegativeButton("Huỷ", null)
+                .setPositiveButton("Xoá", (d, w) -> Api.call(this, Api.get().deleteRecipient(r.id), ok -> {
+                    saved.remove(r);
+                    render();
+                    Toast.makeText(this, "Đã xoá " + r.name, Toast.LENGTH_SHORT).show();
+                }, Api.toast(this)))
+                .show();
     }
 
     private void addHeader(String text) {
@@ -170,7 +218,7 @@ public class ContactsActivity extends AppCompatActivity {
     }
 
     private void addRow(LinearLayout list, String name, String sub, int avatarBg, int avatarText,
-                        View.OnClickListener click) {
+                        View.OnClickListener click, View.OnLongClickListener longClick) {
         View row = getLayoutInflater().inflate(R.layout.item_contact, list, false);
         TextView avatar = row.findViewById(R.id.tvAvatar);
         avatar.setText(Ui.initials(name));
@@ -179,10 +227,11 @@ public class ContactsActivity extends AppCompatActivity {
         ((TextView) row.findViewById(R.id.tvName)).setText(name);
         ((TextView) row.findViewById(R.id.tvSub)).setText(sub);
         row.setOnClickListener(click);
+        if (longClick != null) row.setOnLongClickListener(longClick);
         list.addView(row);
     }
 
-    private void choose(Recipients.Recipient r) {
+    private void choose(Dto.Recipient r) {
         if (pickMode) {
             setResult(RESULT_OK, new Intent().putExtra(EXTRA_RESULT, r));
         } else {

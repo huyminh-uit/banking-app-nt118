@@ -20,7 +20,8 @@ import com.google.android.material.textfield.TextInputLayout;
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
-import vn.edu.uit.bankingapp.utils.Limits;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /** Màn 43: xem và đổi hạn mức chuyển tiền mỗi ngày. */
@@ -32,6 +33,7 @@ public class TransferLimitActivity extends AppCompatActivity {
     private TextInputEditText edtLimit;
     private ChipGroup chips;
     private boolean formatting = false;
+    private Dto.Limits limits;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,14 +81,22 @@ public class TransferLimitActivity extends AppCompatActivity {
             }
         });
 
-        render();
-        setInput(Limits.daily(this));
         findViewById(R.id.btnSave).setOnClickListener(v -> save());
+        findViewById(R.id.btnSave).setEnabled(false);
+        Api.call(this, Api.get().limits(), l -> {
+            limits = l;
+            render();
+            setInput(l.daily);
+            findViewById(R.id.btnSave).setEnabled(true);
+        }, e -> {
+            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show();
+            finish();
+        });
     }
 
     private void render() {
-        long daily = Limits.daily(this);
-        long used = Limits.usedToday();
+        long daily = limits.effectiveDaily;
+        long used = limits.usedToday;
         ((TextView) findViewById(R.id.tvUsed)).setText(Format.money(used) + " / " + Format.money(daily));
         LinearProgressIndicator bar = findViewById(R.id.usedBar);
         // Đã dùng ít vẫn hiện một vạch nhỏ cho dễ thấy
@@ -96,9 +106,14 @@ public class TransferLimitActivity extends AppCompatActivity {
         LinearLayout rows = findViewById(R.id.rows);
         rows.removeAllViews();
         Ui.addRow(getLayoutInflater(), rows, "Mỗi giao dịch",
-                Format.money(Math.min(Limits.PER_TRANSACTION, daily)) + " VND");
+                Format.money(Math.min(limits.perTransaction, daily)) + " VND");
         Ui.addRow(getLayoutInflater(), rows, "Mỗi ngày", Format.money(daily) + " VND");
-        Ui.addRow(getLayoutInflater(), rows, "Không cần quét khuôn mặt", "≤ " + Format.money(Limits.NO_FACE) + " VND");
+        Ui.addRow(getLayoutInflater(), rows, "Không cần quét khuôn mặt", "≤ " + Format.money(limits.faceThreshold) + " VND");
+        if (!"verified".equals(limits.ekycStatus)) {
+            Ui.addRow(getLayoutInflater(), rows, "Lưu ý", "Chưa xác thực CCCD: tối đa "
+                    + Format.money(limits.effectiveDaily) + " VND/ngày")
+                    .setTextColor(Ui.color(this, R.color.warning));
+        }
     }
 
     private void setInput(long value) {
@@ -125,30 +140,37 @@ public class TransferLimitActivity extends AppCompatActivity {
 
     private void save() {
         long value = input();
-        if (value < Limits.MIN_DAILY || value > Limits.MAX_DAILY) {
-            tilLimit.setError("Hạn mức từ " + Format.money(Limits.MIN_DAILY) + " đến "
-                    + Format.money(Limits.MAX_DAILY) + " VND");
+        if (limits == null) return;
+        if (value < limits.minDaily || value > limits.maxDaily) {
+            tilLimit.setError("Hạn mức từ " + Format.money(limits.minDaily) + " đến "
+                    + Format.money(limits.maxDaily) + " VND");
             return;
         }
-        if (value == Limits.daily(this)) {
+        if (value % 1_000_000 != 0) {
+            tilLimit.setError("Hạn mức làm tròn đến triệu đồng");
+            return;
+        }
+        if (value == limits.daily) {
             Toast.makeText(this, "Hạn mức không thay đổi", Toast.LENGTH_SHORT).show();
             return;
         }
         PinSheet.show(this, "Xác nhận đổi hạn mức thành " + Format.money(value) + " VND/ngày",
                 new PinSheet.Listener() {
                     @Override
-                    public void onSuccess() {
-                        Limits.setDaily(TransferLimitActivity.this, value);
-                        render();
-                        Toast.makeText(TransferLimitActivity.this, "Đã lưu hạn mức mới",
-                                Toast.LENGTH_SHORT).show();
+                    public void onSuccess(String pinToken) {
+                        Api.call(TransferLimitActivity.this, Api.get().setLimits(new Dto.LimitsReq(value, pinToken)), l -> {
+                            limits = l;
+                            render();
+                            Toast.makeText(TransferLimitActivity.this, "Đã lưu hạn mức mới",
+                                    Toast.LENGTH_SHORT).show();
+                        }, Api.toast(TransferLimitActivity.this));
                     }
 
                     @Override
-                    public void onLocked() {
+                    public void onLocked(String message) {
                         new MaterialAlertDialogBuilder(TransferLimitActivity.this)
                                 .setTitle("Tạm khoá")
-                                .setMessage("Bạn đã nhập sai mã PIN 3 lần. Vui lòng thử lại sau 30 phút.")
+                                .setMessage(message)
                                 .setPositiveButton("Đã hiểu", (d, w) -> finish())
                                 .setCancelable(false)
                                 .show();

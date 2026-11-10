@@ -2,12 +2,15 @@ package vn.edu.uit.bankingapp.ui.payment;
 
 import android.content.res.ColorStateList;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
@@ -25,66 +28,59 @@ import com.google.android.material.textfield.TextInputEditText;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
-
+import retrofit2.Call;
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
-import vn.edu.uit.bankingapp.utils.Ui;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.Ui;
 
+/** Màn 33 → 34: thanh toán hoá đơn. Tra hoá đơn theo mã khách hàng qua API rồi thanh toán bằng PIN. */
 public class BillPaymentActivity extends AppCompatActivity {
 
-    /** Một loại hoá đơn (dữ liệu mẫu, sau này lấy từ backend) */
-    private static class Bill {
-        final String label, service;
+    /** Một loại dịch vụ hoá đơn. */
+    private static class Service {
+        final String label, code;
         final int icon, color, soft;
         final String[] providers;
-        final String code, period, usageLabel, usage, due;
-        final long amount;
-        boolean paid = false;
 
-        Bill(String label, String service, int icon, int color, int soft, String[] providers,
-             String code, String period, String usageLabel, String usage, String due, long amount) {
+        Service(String label, String code, int icon, int color, int soft, String[] providers) {
             this.label = label;
-            this.service = service;
+            this.code = code;
             this.icon = icon;
             this.color = color;
             this.soft = soft;
             this.providers = providers;
-            this.code = code;
-            this.period = period;
-            this.usageLabel = usageLabel;
-            this.usage = usage;
-            this.due = due;
-            this.amount = amount;
         }
     }
 
-    private final Bill[] bills = {
-            new Bill("Điện", "Tiền điện", R.drawable.ic_zap, R.color.warning, R.color.warning_soft,
-                    new String[]{"EVN Hồ Chí Minh", "EVN Hà Nội", "EVN Miền Trung"},
-                    "PE0400123456", "Tháng 9/2026", "Điện tiêu thụ", "176 kWh", "20/10/2026", 412_000),
-            new Bill("Nước", "Tiền nước", R.drawable.ic_drop, R.color.info, R.color.info_soft,
-                    new String[]{"Cấp nước Thủ Đức", "Cấp nước Bến Thành", "Cấp nước Chợ Lớn"},
-                    "TD2401837", "Tháng 9/2026", "Nước tiêu thụ", "12 m³", "25/10/2026", 156_000),
-            new Bill("Internet", "Cước Internet", R.drawable.ic_wifi, R.color.teal, R.color.teal_soft,
-                    new String[]{"Viettel", "VNPT", "FPT Telecom"},
-                    "HCMFTTH0917", "Tháng 10/2026", "Gói cước", "Home 150 Mbps", "25/10/2026", 220_000),
-            new Bill("TV", "Cước truyền hình", R.drawable.ic_language, R.color.cat_other, R.color.accent_soft,
-                    new String[]{"VTVcab", "SCTV", "K+"},
-                    "VC88213405", "Tháng 10/2026", "Gói cước", "Gói Cơ bản", "30/10/2026", 99_000)
+    private final Service[] services = {
+            new Service("Điện", "electric", R.drawable.ic_zap, R.color.warning, R.color.warning_soft,
+                    new String[]{"EVN Hồ Chí Minh", "EVN Hà Nội", "EVN Miền Trung"}),
+            new Service("Nước", "water", R.drawable.ic_drop, R.color.info, R.color.info_soft,
+                    new String[]{"Cấp nước Thủ Đức", "Cấp nước Bến Thành", "Cấp nước Chợ Lớn"}),
+            new Service("Internet", "internet", R.drawable.ic_wifi, R.color.teal, R.color.teal_soft,
+                    new String[]{"Viettel", "VNPT", "FPT Telecom"}),
+            new Service("TV", "tv", R.drawable.ic_language, R.color.cat_other, R.color.accent_soft,
+                    new String[]{"VTVcab", "SCTV", "K+"})
     };
 
     private final List<MaterialCardView> cards = new ArrayList<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private Runnable pendingLookup;
+    private Call<Dto.Bill> lookupCall;
     private int current = 0;
+    private Dto.Bill bill;          // hoá đơn đang hiện
+    private boolean settingCode = false;
 
     private MaterialAutoCompleteTextView edtProvider;
     private TextInputEditText edtCode;
-    private View cardBill, tvNoBill;
+    private View cardBill;
+    private TextView tvNoBill;
     private LinearLayout billRows;
     private TextView tvStatus, tvBillTotal;
     private MaterialButton btnPay;
@@ -118,17 +114,17 @@ public class BillPaymentActivity extends AppCompatActivity {
 
         // 4 ô dịch vụ
         LinearLayout serviceRow = findViewById(R.id.serviceRow);
-        for (int i = 0; i < bills.length; i++) {
-            Bill b = bills[i];
+        for (int i = 0; i < services.length; i++) {
+            Service sv = services[i];
             MaterialCardView card = (MaterialCardView) getLayoutInflater()
                     .inflate(R.layout.item_bill_service, serviceRow, false);
             if (i > 0) ((LinearLayout.LayoutParams) card.getLayoutParams()).setMarginStart(dp(8));
 
-            card.findViewById(R.id.iconBox).setBackgroundTintList(ColorStateList.valueOf(color(b.soft)));
+            card.findViewById(R.id.iconBox).setBackgroundTintList(ColorStateList.valueOf(color(sv.soft)));
             ImageView iv = card.findViewById(R.id.ivIcon);
-            iv.setImageResource(b.icon);
-            ImageViewCompat.setImageTintList(iv, ColorStateList.valueOf(color(b.color)));
-            ((TextView) card.findViewById(R.id.tvLabel)).setText(b.label);
+            iv.setImageResource(sv.icon);
+            ImageViewCompat.setImageTintList(iv, ColorStateList.valueOf(color(sv.color)));
+            ((TextView) card.findViewById(R.id.tvLabel)).setText(sv.label);
 
             int index = i;
             card.setOnClickListener(v -> selectService(index));
@@ -136,11 +132,13 @@ public class BillPaymentActivity extends AppCompatActivity {
             cards.add(card);
         }
 
-        // Sửa mã khách hàng thì cập nhật lại hoá đơn
+        // Sửa mã khách hàng thì tra lại hoá đơn
         edtCode.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) { renderBill(); }
+            @Override public void afterTextChanged(Editable s) {
+                if (!settingCode) lookup();
+            }
         });
 
         btnPay.setOnClickListener(v -> confirmPay());
@@ -149,15 +147,33 @@ public class BillPaymentActivity extends AppCompatActivity {
         selectService(0);
     }
 
+    private String code() {
+        return edtCode.getText() == null ? "" : edtCode.getText().toString().trim().toUpperCase(Ui.VI);
+    }
+
     private void selectService(int index) {
         current = index;
         for (int i = 0; i < cards.size(); i++) styleCard(cards.get(i), i == index);
 
-        Bill b = bills[index];
-        edtProvider.setSimpleItems(b.providers);
-        edtProvider.setText(b.providers[0], false);
-        edtCode.setText(b.code);
-        renderBill();
+        Service sv = services[index];
+        edtProvider.setSimpleItems(sv.providers);
+        edtProvider.setText(sv.providers[0], false);
+        setCode("");
+        showBill(null, null);
+
+        // Điền sẵn mã khách hàng của hoá đơn đứng tên mình (nếu có)
+        Api.call(this, Api.get().myBills(sv.code), list -> {
+            if (current != index || list.isEmpty() || !code().isEmpty()) return;
+            Dto.Bill b = list.get(0);
+            setCode(b.customerCode);
+            showBill(b, null);
+        }, e -> { });
+    }
+
+    private void setCode(String value) {
+        settingCode = true;
+        edtCode.setText(value);
+        settingCode = false;
     }
 
     private void styleCard(MaterialCardView card, boolean selected) {
@@ -168,20 +184,47 @@ public class BillPaymentActivity extends AppCompatActivity {
         label.setTextColor(color(selected ? R.color.primary_dark : R.color.text_secondary));
     }
 
-    private void renderBill() {
-        Bill b = bills[current];
-        String code = edtCode.getText() == null ? "" : edtCode.getText().toString().trim();
-        boolean hasBill = code.length() >= 6;
+    /** Tra hoá đơn mới nhất của mã khách hàng (đợi ngừng gõ 0,5 giây). */
+    private void lookup() {
+        if (pendingLookup != null) handler.removeCallbacks(pendingLookup);
+        if (lookupCall != null) lookupCall.cancel();
+        String c = code();
+        if (c.length() < 6) {
+            showBill(null, null);
+            return;
+        }
+        showBill(null, "Đang tra cứu hoá đơn…");
+        int index = current;
+        pendingLookup = () -> {
+            lookupCall = Api.get().lookupBill(services[index].code, c);
+            Api.call(this, lookupCall, b -> {
+                if (index == current && c.equals(code())) showBill(b, null);
+            }, e -> {
+                if (index == current && c.equals(code())) showBill(null, e.message);
+            });
+        };
+        handler.postDelayed(pendingLookup, 500);
+    }
 
-        cardBill.setVisibility(hasBill ? View.VISIBLE : View.GONE);
-        tvNoBill.setVisibility(hasBill ? View.GONE : View.VISIBLE);
+    /** Hiện hoá đơn; b == null thì hiện dòng thông báo message (hoặc hướng dẫn nhập mã). */
+    private void showBill(Dto.Bill b, String message) {
+        bill = b;
+        cardBill.setVisibility(b != null ? View.VISIBLE : View.GONE);
+        tvNoBill.setVisibility(b != null ? View.GONE : View.VISIBLE);
+        if (b == null) {
+            tvNoBill.setText(message != null ? message : "Nhập mã khách hàng in trên hoá đơn để tra cứu");
+            btnPay.setEnabled(false);
+            btnPay.setText("Thanh toán");
+            return;
+        }
+        edtProvider.setText(b.provider, false);
 
         billRows.removeAllViews();
-        addRow("Khách hàng", MockData.OWNER_NAME);
-        addRow("Địa chỉ", "TP. Thủ Đức, TP.HCM");
+        addRow("Khách hàng", b.holderName);
+        addRow("Địa chỉ", b.address);
         addRow("Kỳ hoá đơn", b.period);
         addRow(b.usageLabel, b.usage);
-        addRow("Hạn thanh toán", b.due);
+        addRow("Hạn thanh toán", dateVi(b.dueDate));
         tvBillTotal.setText(Format.money(b.amount) + " VND");
 
         tvStatus.setText(b.paid ? "Đã thanh toán" : "Chưa thanh toán");
@@ -189,8 +232,14 @@ public class BillPaymentActivity extends AppCompatActivity {
         tvStatus.setBackgroundTintList(ColorStateList.valueOf(
                 color(b.paid ? R.color.success_soft : R.color.warning_soft)));
 
-        btnPay.setEnabled(hasBill && !b.paid);
+        btnPay.setEnabled(!b.paid);
         btnPay.setText(b.paid ? "Đã thanh toán" : "Thanh toán " + Format.money(b.amount) + " VND");
+    }
+
+    /** "2026-11-20" -> "20/11/2026" */
+    private static String dateVi(String iso) {
+        if (iso == null || iso.length() < 10) return "";
+        return iso.substring(8, 10) + "/" + iso.substring(5, 7) + "/" + iso.substring(0, 4);
     }
 
     private void addRow(String label, String value) {
@@ -201,47 +250,73 @@ public class BillPaymentActivity extends AppCompatActivity {
     }
 
     private void confirmPay() {
-        Bill b = bills[current];
-        String provider = edtProvider.getText().toString();
-        String code = edtCode.getText() == null ? "" : edtCode.getText().toString().trim();
-
+        Dto.Bill b = bill;
+        if (b == null || b.paid) return;
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Xác nhận thanh toán")
-                .setMessage(b.service + " " + b.period.toLowerCase(Locale.forLanguageTag("vi-VN"))
-                        + "\nNhà cung cấp: " + provider
-                        + "\nMã khách hàng: " + code
+                .setMessage(b.serviceName + " " + b.period.toLowerCase(Ui.VI)
+                        + "\nNhà cung cấp: " + b.provider
+                        + "\nMã khách hàng: " + b.customerCode
                         + "\nSố tiền: " + Format.money(b.amount) + " VND"
-                        + "\nTừ tài khoản: " + MockData.ACCOUNT_NUMBER)
+                        + "\nTừ tài khoản: " + AccountStore.accountDisplay())
                 .setNegativeButton("Huỷ", null)
-                .setPositiveButton("Thanh toán", (d, w) -> {
-                    b.paid = true;
-                    renderBill();
-                    showSuccess(b, provider);
-                })
+                .setPositiveButton("Thanh toán", (d, w) -> askPin(b))
                 .show();
     }
 
-    private void showSuccess(Bill b, String provider) {
-        long now = System.currentTimeMillis();
-        String txCode = String.format(Locale.US, "BL26%03d %04d", now % 1000, (now / 1000) % 10000);
-        String code = edtCode.getText() == null ? "" : edtCode.getText().toString().trim();
+    private void askPin(Dto.Bill b) {
+        PinSheet.show(this, "Thanh toán " + Format.money(b.amount) + " VND cho " + b.provider, new PinSheet.Listener() {
+            @Override
+            public void onSuccess(String pinToken) {
+                btnPay.setEnabled(false);
+                btnPay.setText("Đang thanh toán…");
+                Api.call(BillPaymentActivity.this, Api.get().payBill(b.id, new Dto.PinTokenReq(pinToken)), r -> {
+                    AccountStore.setBalance(r.balance);
+                    showBill(r.bill, null);
+                    showSuccess(r);
+                }, e -> {
+                    showBill(b, null);
+                    new MaterialAlertDialogBuilder(BillPaymentActivity.this)
+                            .setTitle("Thanh toán không thành công")
+                            .setMessage(e.message)
+                            .setPositiveButton("Đã hiểu", null)
+                            .show();
+                });
+            }
 
-        // Màn 34: thanh toán thành công
+            @Override
+            public void onLocked(String message) {
+                Toast.makeText(BillPaymentActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    /** Màn 34: thanh toán thành công. */
+    private void showSuccess(Dto.BillPayRes r) {
+        Dto.Bill b = r.bill;
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.title = "Thanh toán thành công";
         s.amount = b.amount;
-        s.desc = new SimpleDateFormat("HH:mm · EEEE, dd/MM/yyyy", Ui.VI).format(new Date());
-        s.row("Nhà cung cấp", provider)
-                .row("Mã khách hàng", code)
+        s.desc = r.transaction.fullTime();
+        s.row("Nhà cung cấp", b.provider)
+                .row("Mã khách hàng", b.customerCode)
                 .row("Kỳ hoá đơn", b.period)
-                .row("Dịch vụ", b.service)
-                .row("Mã giao dịch", txCode);
-        s.autoPayKey = "autopay_" + b.label;
-        s.shareText = "Đã thanh toán " + b.service.toLowerCase(Ui.VI) + " " + Format.money(b.amount)
-                + " VND cho " + provider + " (mã KH " + code + "). Mã giao dịch: " + txCode;
+                .row("Dịch vụ", b.serviceName)
+                .row("Số dư còn lại", Format.money(r.balance) + " VND")
+                .row("Mã giao dịch", r.transaction.code);
+        s.autoPayKey = "autopay_" + b.service;
+        s.shareText = "Đã thanh toán " + b.serviceName.toLowerCase(Ui.VI) + " " + Format.money(b.amount)
+                + " VND cho " + b.provider + " (mã KH " + b.customerCode + "). Mã giao dịch: " + r.transaction.code;
         s.secondaryText = "Thanh toán hoá đơn khác";
         s.secondaryAction = ResultActivity.ACTION_BACK;
         ResultActivity.open(this, s);
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (lookupCall != null) lookupCall.cancel();
+        super.onDestroy();
     }
 
     private int color(int res) {

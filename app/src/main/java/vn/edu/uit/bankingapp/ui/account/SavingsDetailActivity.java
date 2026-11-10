@@ -16,6 +16,9 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import java.text.SimpleDateFormat;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.Savings;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
@@ -83,17 +86,20 @@ public class SavingsDetailActivity extends AppCompatActivity {
                 .setPositiveButton("Tất toán", (d, w) ->
                         PinSheet.show(this, "Xác nhận tất toán sổ " + book.code, new PinSheet.Listener() {
                             @Override
-                            public void onSuccess() {
-                                Savings.close(SavingsDetailActivity.this, book.code);
-                                Toast.makeText(SavingsDetailActivity.this, "Đã tất toán. "
-                                        + Format.money(payout) + " VND đã về tài khoản", Toast.LENGTH_LONG).show();
-                                finish();
+                            public void onSuccess(String pinToken) {
+                                Api.call(SavingsDetailActivity.this,
+                                        Api.get().closeSavings(book.code, new Dto.PinTokenReq(pinToken)), r -> {
+                                    AccountStore.setBalance(r.balance);
+                                    Toast.makeText(SavingsDetailActivity.this, "Đã tất toán. "
+                                            + Format.money(r.transaction.amount) + " VND đã về tài khoản",
+                                            Toast.LENGTH_LONG).show();
+                                    finish();
+                                }, Api.toast(SavingsDetailActivity.this));
                             }
 
                             @Override
-                            public void onLocked() {
-                                Toast.makeText(SavingsDetailActivity.this,
-                                        "Sai mã PIN quá 3 lần, thử lại sau", Toast.LENGTH_LONG).show();
+                            public void onLocked(String message) {
+                                Toast.makeText(SavingsDetailActivity.this, message, Toast.LENGTH_LONG).show();
                             }
                         }))
                 .show();

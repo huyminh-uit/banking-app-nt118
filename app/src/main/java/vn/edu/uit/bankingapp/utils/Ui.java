@@ -84,8 +84,6 @@ public final class Ui {
     /** Màu vòng tròn chữ tắt: cố định theo tên để lần nào cũng giống nhau. */
     public static int avatarColor(String name) {
         int[] palette = {R.color.info, R.color.cat_other, R.color.teal, R.color.warning, R.color.ai};
-        if (name.endsWith("DUY")) return R.color.info;
-        if (name.endsWith("NHI")) return R.color.cat_other;
         return palette[Math.abs(name.hashCode()) % palette.length];
     }
 

@@ -21,24 +21,25 @@ import androidx.core.widget.ImageViewCompat;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.Arrays;
-import java.util.Locale;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Banks;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.model.TransferRequest;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.data.model.Transaction;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.utils.Categories;
 import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.Receipts;
+import vn.edu.uit.bankingapp.utils.Ui;
 
 public class TransactionDetailActivity extends AppCompatActivity {
 
     private static final String EXTRA_TX = "extra_tx";
-    private static final Locale VI = Locale.forLanguageTag("vi-VN");
-    private static final String[] CATEGORIES = {
-            "Ăn uống", "Mua sắm", "Hoá đơn", "Di chuyển", "Chuyển tiền", "Thu nhập", "Khác"};
-
     private TextView tvCategory, tvAiTag;
+    private Transaction tx;
 
     /** Gọi từ màn khác: TransactionDetailActivity.open(context, giaoDich) */
     public static void open(Context context, Transaction t) {
@@ -64,20 +65,21 @@ public class TransactionDetailActivity extends AppCompatActivity {
             return insets;
         });
 
-        Transaction t = (Transaction) getIntent().getSerializableExtra(EXTRA_TX);
-        if (t == null) {
+        tx = (Transaction) getIntent().getSerializableExtra(EXTRA_TX);
+        if (tx == null) {
             finish();
             return;
         }
-
-        boolean isPerson = t.name.equals(t.name.toUpperCase(VI)); // tên người viết hoa toàn bộ
-        int seed = Math.abs(t.name.hashCode() + (int) t.amount);
+        Transaction t = tx;
+        boolean isPerson = t.isPerson();
 
         // ----- Thẻ số tiền -----
         String title;
-        if (isPerson) title = (t.isIn ? "Nhận tiền từ " : "Chuyển tiền đến ") + t.name;
-        else title = t.isIn ? t.name : "Thanh toán " + t.name;
-        String amount = Format.signedMoney(t.amount, t.isIn) + " VND";
+        if (isPerson) title = (t.isIn() ? "Nhận tiền từ " : "Chuyển tiền đến ") + t.title();
+        else if ("bill".equals(t.type)) title = "Thanh toán " + t.title();
+        else if ("topup".equals(t.type)) title = "Nạp tiền điện thoại " + t.title();
+        else title = t.title();
+        String amount = Format.signedMoney(t.amount, t.isIn()) + " VND";
 
         ((TextView) findViewById(R.id.tvTitle)).setText(title);
         ((TextView) findViewById(R.id.tvAmount)).setText(amount);
@@ -85,92 +87,88 @@ public class TransactionDetailActivity extends AppCompatActivity {
         View iconBox = findViewById(R.id.iconBox);
         ImageView ivIcon = findViewById(R.id.ivIcon);
         iconBox.setBackgroundTintList(ColorStateList.valueOf(
-                color(t.isIn ? R.color.success_soft : R.color.danger_soft)));
-        ivIcon.setImageResource(t.isIn ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
+                color(t.isIn() ? R.color.success_soft : R.color.danger_soft)));
+        ivIcon.setImageResource(t.isIn() ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
         ImageViewCompat.setImageTintList(ivIcon, ColorStateList.valueOf(
-                color(t.isIn ? R.color.success : R.color.danger)));
+                color(t.isIn() ? R.color.success : R.color.danger)));
 
         // ----- Các dòng thông tin -----
-        String date = t.dateLabel.substring(t.dateLabel.indexOf(',') + 1).trim() + "/2026";
-        String time = String.format(VI, "%02d:%02d", 7 + seed % 14, seed % 60);
-        String code = String.format(VI, "FT26%03d %04d %02d", seed % 1000, seed % 10000, seed % 100);
+        String time = t.fullTime();
+        String other = t.counterpartyAccount == null ? "" : Ui.groupAccount(t.counterpartyAccount)
+                + (t.counterpartyBank == null ? "" : " · " + Banks.find(t.counterpartyBank).shortName);
 
         LinearLayout rows = findViewById(R.id.rows);
-        addRow(rows, "Thời gian", time + " · " + date);
-        if (t.isIn) {
-            addRow(rows, "Người gửi", t.name);
-            if (isPerson) addRow(rows, "Số tài khoản", accountOf(t.name));
-            addRow(rows, "Đến tài khoản", MockData.ACCOUNT_NUMBER);
+        addRow(rows, "Thời gian", time);
+        if (t.isIn()) {
+            addRow(rows, "Người gửi", t.title());
+            if (isPerson) addRow(rows, "Số tài khoản", other);
+            addRow(rows, "Đến tài khoản", AccountStore.accountDisplay());
         } else {
-            addRow(rows, "Từ tài khoản", MockData.ACCOUNT_NUMBER);
-            addRow(rows, isPerson ? "Người nhận" : "Đơn vị nhận", t.name);
-            if (isPerson) addRow(rows, "Số tài khoản", accountOf(t.name));
+            addRow(rows, "Từ tài khoản", AccountStore.accountDisplay());
+            addRow(rows, isPerson ? "Người nhận" : "Đơn vị nhận", t.title());
+            if (isPerson) addRow(rows, "Số tài khoản", other);
+            else if ("bill".equals(t.type)) addRow(rows, "Mã khách hàng", t.counterpartyAccount);
+            else if ("topup".equals(t.type)) addRow(rows, "Số điện thoại", t.counterpartyAccount);
         }
-        addRow(rows, "Nội dung", t.note);
-        addRow(rows, "Phí giao dịch", "Miễn phí").setTextColor(color(R.color.success));
-        addRow(rows, "Mã giao dịch", code);
+        addRow(rows, "Nội dung", t.note == null || t.note.isEmpty() ? "—" : t.note);
+        if (isPerson) {
+            addRow(rows, "Hình thức", "napas247".equals(t.channel) ? "Chuyển nhanh Napas 247" : "Chuyển nội bộ 24/7");
+        }
+        addRow(rows, "Phí giao dịch", t.fee == 0 ? "Miễn phí" : Format.money(t.fee) + " VND")
+                .setTextColor(color(t.fee == 0 ? R.color.success : R.color.text_primary));
+        addRow(rows, "Số dư sau giao dịch", Format.money(t.balanceAfter) + " VND");
+        addRow(rows, "Mã giao dịch", t.code);
 
         // ----- Danh mục -----
         tvCategory = findViewById(R.id.tvCategory);
         tvAiTag = findViewById(R.id.tvAiTag);
-        tvCategory.setText(classify(t, isPerson));
+        showCategory();
         findViewById(R.id.rowCategory).setOnClickListener(v -> editCategory());
 
         // ----- Nút -----
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         findViewById(R.id.btnShare).setOnClickListener(v -> {
             String text = title + "\nSố tiền: " + amount
-                    + "\nThời gian: " + time + " " + date
-                    + "\nMã giao dịch: " + code;
+                    + "\nThời gian: " + time
+                    + "\nMã giao dịch: " + t.code;
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType("text/plain");
             send.putExtra(Intent.EXTRA_TEXT, text);
             startActivity(Intent.createChooser(send, "Chia sẻ giao dịch"));
         });
-        findViewById(R.id.btnReceipt).setOnClickListener(v -> toast("Tải biên lai: đang làm"));
-        findViewById(R.id.btnRepeat).setOnClickListener(v -> {
-            if (!isPerson) {
-                toast("Chỉ chuyển lại được giao dịch chuyển tiền cho người khác");
-                return;
-            }
+        View actions = (View) findViewById(R.id.btnReceipt).getParent();
+        findViewById(R.id.btnReceipt).setOnClickListener(v ->
+                Receipts.save(this, findViewById(R.id.content), "BienLai_" + t.code, actions, findViewById(R.id.rowCategory)));
+        View btnRepeat = findViewById(R.id.btnRepeat);
+        btnRepeat.setVisibility(isPerson && !t.isIn() ? View.VISIBLE : View.GONE);
+        btnRepeat.setOnClickListener(v -> {
             TransferRequest again = new TransferRequest();
-            again.bankCode = Banks.INTERNAL_CODE;
-            again.accountNo = accountOf(t.name).replace(" ", "");
+            again.bankCode = t.counterpartyBank;
+            again.accountNo = t.counterpartyAccount;
             again.amount = t.amount;
+            again.note = t.note;
             TransferActivity.open(this, again);
         });
     }
 
-    /** Phân loại tạm theo từ khoá. Sau này thay bằng gọi Gemini qua backend. */
-    private String classify(Transaction t, boolean isPerson) {
-        String s = (t.name + " " + t.note).toLowerCase(VI);
-        if (t.isIn) return s.contains("lương") ? "Thu nhập" : "Chuyển tiền";
-        if (s.contains("tra sua") || s.contains("trà sữa") || s.contains("cafe")
-                || s.contains("an trua") || s.contains("ăn")) return "Ăn uống";
-        if (s.contains("evn") || s.contains("điện") || s.contains("nước")
-                || s.contains("nạp đt") || s.contains("viettel")) return "Hoá đơn";
-        if (s.contains("siêu thị") || s.contains("cửa hàng") || s.contains("shopee")) return "Mua sắm";
-        if (s.contains("grab") || s.contains("xăng")) return "Di chuyển";
-        return isPerson ? "Chuyển tiền" : "Khác";
+    private void showCategory() {
+        tvCategory.setText(Categories.of(tx));
+        tvAiTag.setText(tx.categoryByUser ? "Bạn đã sửa" : "Tự phân loại");
     }
 
     private void editCategory() {
-        int checked = Arrays.asList(CATEGORIES).indexOf(tvCategory.getText().toString());
+        int checked = Arrays.asList(Categories.ALL).indexOf(Categories.of(tx));
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Chọn danh mục")
-                .setSingleChoiceItems(CATEGORIES, checked, (dialog, which) -> {
-                    tvCategory.setText(CATEGORIES[which]);
-                    tvAiTag.setText("Bạn đã sửa");
+                .setSingleChoiceItems(Categories.ALL, checked, (dialog, which) -> {
                     dialog.dismiss();
+                    Api.call(this, Api.get().setCategory(tx.id, new Dto.CategoryReq(Categories.ALL[which])), updated -> {
+                        tx = updated;
+                        showCategory();
+                    }, Api.toast(this));
                 })
                 .setNegativeButton("Huỷ", null)
                 .show();
-    }
-
-    private String accountOf(String name) {
-        if (name.contains("NHI")) return "1122 3344 55";
-        if (name.contains("DUY")) return "5566 7788 90";
-        return "0123 4567 89";
     }
 
     private TextView addRow(LinearLayout parent, String label, String value) {

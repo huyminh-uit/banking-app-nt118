@@ -38,7 +38,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.Recipients;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.data.model.TransferRequest;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.utils.QrCodes;
@@ -47,7 +48,6 @@ import vn.edu.uit.bankingapp.utils.Ui;
 /** Màn 27: quét mã QR bằng CameraX + ML Kit, hoặc chọn ảnh có sẵn. */
 public class ScanQrActivity extends AppCompatActivity {
 
-    private static final String MY_ACCOUNT = "1029384756";
 
     private PreviewView previewView;
     private TextView tvHint;
@@ -176,13 +176,17 @@ public class ScanQrActivity extends AppCompatActivity {
                             + (raw.length() > 80 ? raw.substring(0, 80) + "…" : raw));
             return;
         }
-        if (req.accountNo.equals(MY_ACCOUNT)) {
+        if (!TokenStore.hasSession()) {
+            showError("Đăng nhập để chuyển tiền", "Mã QR hợp lệ (tài khoản " + req.accountNo
+                    + "). Hãy đăng nhập rồi quét lại để chuyển tiền.");
+            return;
+        }
+        if (req.accountNo.equals(AccountStore.accountNo())) {
             showError("Đây là mã QR của bạn", "Hãy quét mã QR của người bạn muốn chuyển tiền.");
             return;
         }
 
-        String name = Recipients.lookup(req.bankCode, req.accountNo);
-        if (name != null) req.receiverName = name;
+        // Tên người nhận sẽ được tra lại từ backend ở màn Chuyển tiền
         TransferActivity.open(this, req);
         finish();
     }

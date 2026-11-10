@@ -19,19 +19,24 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.utils.AppSettings;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 23: bảng nhập mã PIN 6 số với bàn phím số riêng. */
+/**
+ * Màn 23: bảng nhập mã PIN 6 số với bàn phím số riêng.
+ * Mã PIN được backend kiểm tra; đúng thì nhận pinToken để gửi kèm giao dịch (dùng 1 lần, hạn 5 phút).
+ */
 public class PinSheet {
 
     public interface Listener {
-        void onSuccess();
-        void onLocked();
+        void onSuccess(String pinToken);
+
+        /** Sai 3 lần: backend khoá giao dịch 30 phút. */
+        void onLocked(String message);
     }
 
     private static final int LENGTH = 6;
-    private static final int MAX_TRIES = 3;
     private static final String[] KEYS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"};
 
     private final Context context;
@@ -40,7 +45,6 @@ public class PinSheet {
     private final LinearLayout pinBoxes;
     private final TextView tvError;
     private final StringBuilder pin = new StringBuilder();
-    private int tries = 0;
     private boolean checking = false;
 
     public static void show(Context context, String subtitle, Listener listener) {
@@ -149,25 +153,29 @@ public class PinSheet {
     }
 
     private void verify() {
-        checking = false;
-        if (pin.toString().equals(AppSettings.getPin(context))) {
+        tvError.setText("Đang kiểm tra…");
+        tvError.setTextColor(Ui.color(context, R.color.text_secondary));
+        tvError.setVisibility(View.VISIBLE);
+        Api.call(Api.get().verifyPin(new Dto.PinReq(pin.toString())), r -> {
+            checking = false;
+            if (!dialog.isShowing()) return;
             dialog.dismiss();
-            listener.onSuccess();
-            return;
-        }
-
-        tries++;
-        pin.setLength(0);
-        refresh();
-        ObjectAnimator.ofFloat(pinBoxes, "translationX", 0, 24, -24, 16, -16, 8, -8, 0)
-                .setDuration(400).start();
-
-        if (tries >= MAX_TRIES) {
-            dialog.dismiss();
-            listener.onLocked();
-        } else {
-            tvError.setText("Mã PIN không đúng, còn " + (MAX_TRIES - tries) + " lần thử");
+            listener.onSuccess(r.pinToken);
+        }, e -> {
+            checking = false;
+            if (!dialog.isShowing()) return;
+            pin.setLength(0);
+            refresh();
+            if (e.is("PIN_LOCKED")) {
+                dialog.dismiss();
+                listener.onLocked(e.message);
+                return;
+            }
+            ObjectAnimator.ofFloat(pinBoxes, "translationX", 0, 24, -24, 16, -16, 8, -8, 0)
+                    .setDuration(400).start();
+            tvError.setText(e.message);
+            tvError.setTextColor(Ui.color(context, R.color.danger));
             tvError.setVisibility(View.VISIBLE);
-        }
+        });
     }
 }

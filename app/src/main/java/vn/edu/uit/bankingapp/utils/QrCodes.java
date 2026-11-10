@@ -22,7 +22,7 @@ import vn.edu.uit.bankingapp.data.model.TransferRequest;
 /**
  * Tạo và đọc mã QR nhận tiền của app.
  * Nội dung dạng: bankingapp://pay?acc=1029384756&name=...&amount=45000&note=...
- * (Mã riêng của app, không phải VietQR thật nên không quét được bằng app ngân hàng khác.)
+ * Định dạng riêng của Banking App: chỉ app Banking App đọc được.
  */
 public final class QrCodes {
 

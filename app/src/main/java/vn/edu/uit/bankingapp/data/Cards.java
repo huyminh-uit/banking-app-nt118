@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * Thẻ ngân hàng (màn 59–70): 3 loại thẻ và trạng thái thẻ người dùng đang có.
- * Chưa có backend nên lưu trong máy; mặc định đã có sẵn thẻ ghi nợ nội địa Napas.
+ * Mỗi tài khoản mở xong được cấp sẵn thẻ ghi nợ nội địa Napas; trạng thái thẻ lưu trên máy.
  */
 public final class Cards {
 

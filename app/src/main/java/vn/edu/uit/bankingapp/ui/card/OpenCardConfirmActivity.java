@@ -14,7 +14,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Cards;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Steps;
@@ -61,7 +61,7 @@ public class OpenCardConfirmActivity extends AppCompatActivity {
         Ui.addRow(getLayoutInflater(), rows, "Loại thẻ", type.name);
         Ui.addRow(getLayoutInflater(), rows, "Hình thức", physical ? "Phi vật lý + vật lý" : "Chỉ phi vật lý");
         Ui.addRow(getLayoutInflater(), rows, "Tên in trên thẻ", name);
-        Ui.addRow(getLayoutInflater(), rows, "Tài khoản liên kết", MockData.ACCOUNT_NUMBER);
+        Ui.addRow(getLayoutInflater(), rows, "Tài khoản liên kết", AccountStore.accountDisplay());
         if (physical) Ui.addRow(getLayoutInflater(), rows, "Nhận thẻ tại", address);
         Ui.addRow(getLayoutInflater(), rows, "Phí phát hành", "Miễn phí").setTextColor(Ui.color(this, R.color.success));
         Ui.addRow(getLayoutInflater(), rows, "Phí thường niên", type.annualFeeText());
@@ -76,12 +76,12 @@ public class OpenCardConfirmActivity extends AppCompatActivity {
     private void askPin() {
         PinSheet.show(this, "Xác nhận mở " + type.fullName, new PinSheet.Listener() {
             @Override
-            public void onSuccess() {
+            public void onSuccess(String pinToken) {
                 done();
             }
 
             @Override
-            public void onLocked() {
+            public void onLocked(String message) {
                 new MaterialAlertDialogBuilder(OpenCardConfirmActivity.this)
                         .setTitle("Tạm khoá xác thực")
                         .setMessage("Bạn đã nhập sai mã PIN 3 lần. Vui lòng thử lại sau 30 phút.")

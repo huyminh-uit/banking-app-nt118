@@ -9,23 +9,35 @@ import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 
+import androidx.annotation.Nullable;
+
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.utils.AppSettings;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
  * Màn 09: tạo mã PIN giao dịch (nhập 2 lần cho khớp).
- * Mở từ "Đổi mã PIN" ở tab Cá nhân thì hỏi PIN hiện tại trước.
+ * Lúc mở tài khoản: trả mã PIN về màn Đăng ký để gửi cùng hồ sơ.
+ * Mở từ "Đổi mã PIN" ở tab Cá nhân: hỏi PIN hiện tại rồi gọi API đổi PIN.
  */
 public class CreatePinActivity extends AppCompatActivity {
 
     private static final String EXTRA_CHANGE = "change";
+    private static final String EXTRA_PIN = "pin";
 
     private static final int STEP_CURRENT = 0, STEP_NEW = 1, STEP_CONFIRM = 2;
 
     /** Tạo PIN lần đầu (sau khi đăng ký). */
     public static Intent createIntent(Context c) {
         return new Intent(c, CreatePinActivity.class);
+    }
+
+    /** Mã PIN vừa tạo (chế độ tạo lần đầu). */
+    @Nullable
+    public static String pin(@Nullable Intent data) {
+        return data == null ? null : data.getStringExtra(EXTRA_PIN);
     }
 
     /** Đổi PIN (từ tab Cá nhân). */
@@ -35,6 +47,7 @@ public class CreatePinActivity extends AppCompatActivity {
 
     private boolean changeMode;
     private int step;
+    private String currentPin = "";
     private String firstPin = "";
 
     private CodePad pad;
@@ -87,8 +100,14 @@ public class CreatePinActivity extends AppCompatActivity {
 
     private void onComplete(String code) {
         if (step == STEP_CURRENT) {
-            if (code.equals(AppSettings.getPin(this))) showStep(STEP_NEW);
-            else error("Mã PIN hiện tại không đúng");
+            // Kiểm tra mã hiện tại với backend (sai 3 lần sẽ bị khoá giao dịch 30 phút)
+            Api.call(this, Api.get().verifyPin(new Dto.PinReq(code)), t -> {
+                currentPin = code;
+                showStep(STEP_NEW);
+            }, e -> {
+                if (e.is("PIN_LOCKED")) locked(e.message);
+                else error(e.message);
+            });
 
         } else if (step == STEP_NEW) {
             String weak = weakReason(code);
@@ -105,11 +124,35 @@ public class CreatePinActivity extends AppCompatActivity {
                 tvHint.postDelayed(() -> showStep(STEP_NEW), 1200);
                 return;
             }
-            AppSettings.setPin(this, code);
-            Toast.makeText(this, changeMode ? "Đã đổi mã PIN" : "Đã tạo mã PIN", Toast.LENGTH_SHORT).show();
-            setResult(RESULT_OK);
-            finish();
+            if (!changeMode) {
+                setResult(RESULT_OK, new Intent().putExtra(EXTRA_PIN, code));
+                finish();
+                return;
+            }
+            Api.call(this, Api.get().changePin(new Dto.ChangePinReq(currentPin, code)), ok -> {
+                Toast.makeText(this, "Đã đổi mã PIN", Toast.LENGTH_SHORT).show();
+                setResult(RESULT_OK);
+                finish();
+            }, e -> {
+                if (e.is("PIN_LOCKED")) {
+                    locked(e.message);
+                } else if (e.is("PIN_WRONG") || e.is("PIN_REQUIRED")) {
+                    showStep(STEP_CURRENT);
+                    error(e.message);
+                } else {
+                    showStep(STEP_NEW);
+                    error(e.message);
+                }
+            });
         }
+    }
+
+    private void locked(String message) {
+        new NoticeDialog(this, R.drawable.ic_lock, R.color.danger, R.color.danger_soft,
+                "Tạm khoá mã PIN", message)
+                .positive("Đã hiểu", false, this::finish)
+                .cancelable(false)
+                .show();
     }
 
     /** Mã yếu: 6 số giống nhau, tăng dần hoặc giảm dần liên tiếp. */
@@ -123,7 +166,7 @@ public class CreatePinActivity extends AppCompatActivity {
         }
         if (same) return "Không dùng 6 số giống nhau";
         if (up || down) return "Không dùng số liên tiếp như 123456";
-        if (changeMode && code.equals(AppSettings.getPin(this))) return "Mã PIN mới phải khác mã cũ";
+        if (changeMode && code.equals(currentPin)) return "Mã PIN mới phải khác mã cũ";
         return null;
     }
 

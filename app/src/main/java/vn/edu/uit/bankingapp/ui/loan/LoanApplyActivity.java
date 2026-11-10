@@ -19,7 +19,7 @@ import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Loans;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.model.LoanRequest;
 import vn.edu.uit.bankingapp.utils.Chips;
 import vn.edu.uit.bankingapp.utils.Format;
@@ -92,7 +92,7 @@ public class LoanApplyActivity extends AppCompatActivity {
         } else {
             options = new Options(optionsBox, new String[]{"Dư nợ giảm dần", "Trả đều hằng tháng"},
                     new String[]{"", ""}, 0);
-            ((TextView) findViewById(R.id.edtAccount)).setText(MockData.ACCOUNT_NUMBER + " · " + MockData.OWNER_NAME);
+            ((TextView) findViewById(R.id.edtAccount)).setText(AccountStore.accountDisplay() + " · " + AccountStore.ownerName());
         }
 
         MoneyInput.attach(edtAmount, () -> {

@@ -40,12 +40,13 @@
                     android:orientation="horizontal">
 
                     <TextView
+                        android:id="@+id/tvAvatar"
                         android:layout_width="44dp"
                         android:layout_height="44dp"
                         android:background="@drawable/bg_avatar_peach"
                         android:fontFamily="@font/be_vietnam_pro"
                         android:gravity="center"
-                        android:text="HM"
+                        android:text=""
                         android:textColor="@color/primary"
                         android:textSize="15sp"
                         android:textStyle="bold" />
@@ -67,10 +68,11 @@
                             android:textSize="13sp" />
 
                         <TextView
+                            android:id="@+id/tvName"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="@font/be_vietnam_pro"
-                            android:text="VƯƠNG HUY MINH"
+                            android:text=""
                             android:textColor="@color/white"
                             android:textSize="17sp"
                             android:textStyle="bold" />
@@ -143,10 +145,11 @@
                             android:orientation="horizontal">
 
                             <TextView
+                                android:id="@+id/tvAccountNo"
                                 style="@style/BankText.H3"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="1029 3847 56" />
+                                android:text="" />
 
                             <ImageView
                                 android:layout_width="16dp"
@@ -168,7 +171,7 @@
                                 style="@style/BankText.Amount"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="12.450.000" />
+                                android:text="••••••••" />
 
                             <TextView
                                 style="@style/BankText.Small"
@@ -422,10 +425,11 @@
                     android:orientation="vertical">
 
                     <TextView
+                        android:id="@+id/tvInsight"
                         style="@style/BankText.H3"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Tháng này bạn chi ít hơn 12%" />
+                        android:text="Phân tích chi tiêu tháng này" />
 
                     <TextView
                         style="@style/BankText.Small"

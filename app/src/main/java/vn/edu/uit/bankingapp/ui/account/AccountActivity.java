@@ -19,8 +19,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Savings;
+import vn.edu.uit.bankingapp.data.api.Api;
 import vn.edu.uit.bankingapp.ui.SubScreenActivity;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Format;
@@ -48,23 +49,6 @@ public class AccountActivity extends AppCompatActivity {
         chip.setCornerRadius(Ui.dp(this, 6));
         findViewById(R.id.cardChip).setBackground(chip);
 
-        ((TextView) findViewById(R.id.tvCardNo)).setText("••••  ••••  ••••  3847");
-        ((TextView) findViewById(R.id.tvHolder)).setText(MockData.OWNER_NAME);
-
-        // Tổng tài sản
-        amountViews.add(findViewById(R.id.tvTotal));
-        amounts.add(MockData.BALANCE + Savings.total(this));
-
-        // Danh sách tài khoản
-        LinearLayout list = findViewById(R.id.accounts);
-        addAccount(list, R.drawable.ic_card, R.color.primary, R.color.primary_soft,
-                "Tài khoản thanh toán", MockData.ACCOUNT_NUMBER + " · Mặc định", MockData.BALANCE,
-                v -> SubScreenActivity.open(this, SubScreenActivity.SCREEN_HISTORY));
-        for (Savings.Book b : Savings.list(this)) {
-            addAccount(list, R.drawable.ic_savings, R.color.teal, R.color.teal_soft,
-                    b.name(), String.format(Ui.VI, "%s · %.1f%%/năm", b.code, b.rate), b.amount,
-                    v -> SavingsDetailActivity.open(this, b.code));
-        }
 
         findViewById(R.id.btnOpenSavings).setOnClickListener(v ->
                 startActivity(new Intent(this, OpenSavingsActivity.class)));
@@ -75,6 +59,42 @@ public class AccountActivity extends AppCompatActivity {
             render();
         });
         hidden = AppSettings.isHideBalance(this);
+        buildAccounts();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Số dư và danh sách sổ tiết kiệm mới nhất
+        AccountStore.refresh(this, () -> Api.call(this, Api.get().savings(), list -> {
+            Savings.set(list);
+            buildAccounts();
+        }, e -> buildAccounts()));
+    }
+
+    private void buildAccounts() {
+        amountViews.clear();
+        amounts.clear();
+        ((TextView) findViewById(R.id.tvHolder)).setText(AccountStore.ownerName());
+        String no = AccountStore.accountNo();
+        ((TextView) findViewById(R.id.tvCardNo)).setText("••••  ••••  ••••  "
+                + (no.length() >= 4 ? no.substring(no.length() - 4) : no));
+
+        // Tổng tài sản
+        amountViews.add(findViewById(R.id.tvTotal));
+        amounts.add(AccountStore.balance() + Savings.total(this));
+
+        // Danh sách tài khoản
+        LinearLayout list = findViewById(R.id.accounts);
+        list.removeAllViews();
+        addAccount(list, R.drawable.ic_card, R.color.primary, R.color.primary_soft,
+                "Tài khoản thanh toán", AccountStore.accountDisplay() + " · Mặc định", AccountStore.balance(),
+                v -> SubScreenActivity.open(this, SubScreenActivity.SCREEN_HISTORY));
+        for (Savings.Book b : Savings.list(this)) {
+            addAccount(list, R.drawable.ic_savings, R.color.teal, R.color.teal_soft,
+                    b.name(), String.format(Ui.VI, "%s · %.1f%%/năm", b.code, b.rate), b.amount,
+                    v -> SavingsDetailActivity.open(this, b.code));
+        }
         render();
     }
 

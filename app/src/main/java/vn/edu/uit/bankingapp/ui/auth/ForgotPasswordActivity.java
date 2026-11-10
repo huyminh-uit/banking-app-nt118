@@ -14,6 +14,8 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.Profile;
+import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Ui;
 
@@ -36,7 +38,7 @@ public class ForgotPasswordActivity extends AppCompatActivity {
     private final ActivityResultLauncher<Intent> otp = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
                 if (r.getResultCode() == RESULT_OK) {
-                    newPassword.launch(new Intent(this, NewPasswordActivity.class));
+                    newPassword.launch(NewPasswordActivity.intent(this, OtpActivity.token(r.getData())));
                 }
             });
 
@@ -52,6 +54,8 @@ public class ForgotPasswordActivity extends AppCompatActivity {
         tilEmail = findViewById(R.id.tilEmail);
         edtPhone = findViewById(R.id.edtPhone);
         edtEmail = findViewById(R.id.edtEmail);
+        String last = TokenStore.lastPhone();
+        edtPhone.setText(last == null ? "" : Profile.formatPhone(last));
 
         findViewById(R.id.btnSend).setOnClickListener(v -> submit());
     }
@@ -64,6 +68,6 @@ public class ForgotPasswordActivity extends AppCompatActivity {
         boolean emailOk = Patterns.EMAIL_ADDRESS.matcher(email).matches();
         tilPhone.setError(phoneOk ? null : "Số điện thoại gồm 10 số, bắt đầu bằng 0");
         tilEmail.setError(emailOk ? null : "Email không hợp lệ");
-        if (phoneOk && emailOk) otp.launch(OtpActivity.intent(this, email));
+        if (phoneOk && emailOk) otp.launch(OtpActivity.resetPassword(this, email, phone));
     }
 }

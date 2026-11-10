@@ -1,6 +1,8 @@
 package vn.edu.uit.bankingapp;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Bundle;
@@ -8,17 +10,22 @@ import android.os.Handler;
 import android.os.Looper;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 
 
+import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.ui.OfflineActivity;
 import vn.edu.uit.bankingapp.ui.Session;
 import vn.edu.uit.bankingapp.ui.home.HomeFragment;
+import vn.edu.uit.bankingapp.ui.auth.LoginActivity;
 import vn.edu.uit.bankingapp.ui.qr.ScanQrActivity;
 
 import vn.edu.uit.bankingapp.ui.history.HistoryFragment;
@@ -43,9 +50,19 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
+    // Android 13+: xin quyền hiện thông báo biến động số dư
+    private final ActivityResultLauncher<String> notifyPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> { });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Chưa đăng nhập (hoặc phiên đã bị thu hồi) thì về màn Đăng nhập
+        if (!TokenStore.hasSession()) {
+            startActivity(new Intent(this, LoginActivity.class));
+            finish();
+            return;
+        }
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
 
@@ -74,6 +91,11 @@ public class MainActivity extends AppCompatActivity {
         cm = getSystemService(ConnectivityManager.class);
         if (cm != null) cm.registerDefaultNetworkCallback(networkCallback);
         handler.postDelayed(checkOffline, 1500);
+
+        if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
+                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }
     }
 
     @Override

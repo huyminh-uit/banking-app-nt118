@@ -8,6 +8,7 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.RadioGroup;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
@@ -30,7 +31,10 @@ import java.util.List;
 import java.util.Locale;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Savings;
 import vn.edu.uit.bankingapp.utils.Format;
 
@@ -39,9 +43,9 @@ public class OpenSavingsActivity extends AppCompatActivity {
     private static final Locale VI = Locale.forLanguageTag("vi-VN");
     private static final long MIN_AMOUNT = 1_000_000;
 
-    // Kỳ hạn (tháng) và lãi suất (%/năm) — sau này lấy từ backend
-    private static final int[] MONTHS = {1, 3, 6, 12};
-    private static final double[] RATES = {3.0, 4.5, 5.2, 5.8};
+    // Kỳ hạn (tháng) và lãi suất (%/năm), trùng biểu lãi suất ở backend
+    private static final int[] MONTHS = Savings.MONTHS;
+    private static final double[] RATES = Savings.RATES;
 
     private final List<MaterialCardView> termCards = new ArrayList<>();
     private int selected = 3; // mặc định 12 tháng
@@ -79,7 +83,7 @@ public class OpenSavingsActivity extends AppCompatActivity {
         swRenew = findViewById(R.id.swRenew);
         btnOpen = findViewById(R.id.btnOpen);
 
-        tilAmount.setHelperText("Số dư khả dụng: " + Format.money(MockData.BALANCE) + " VND");
+        tilAmount.setHelperText("Số dư khả dụng: " + Format.money(AccountStore.balance()) + " VND");
 
         // Tự thêm dấu chấm khi gõ số tiền
         edtAmount.addTextChangedListener(new TextWatcher() {
@@ -166,14 +170,14 @@ public class OpenSavingsActivity extends AppCompatActivity {
         String error = null;
         if (amount > 0 && amount < MIN_AMOUNT) {
             error = "Số tiền gửi tối thiểu " + Format.money(MIN_AMOUNT) + " VND";
-        } else if (amount > MockData.BALANCE) {
+        } else if (amount > AccountStore.balance()) {
             error = "Vượt quá số dư khả dụng";
         }
         tilAmount.setError(error);
         btnOpen.setEnabled(error == null && amount >= MIN_AMOUNT);
 
         summaryRows.removeAllViews();
-        addRow("Nguồn tiền", MockData.ACCOUNT_NUMBER);
+        addRow("Nguồn tiền", AccountStore.accountDisplay());
         addRow("Ngày đáo hạn", maturityDate());
         addRow("Lãi dự kiến", "+" + Format.money(interest()) + " VND")
                 .setTextColor(color(R.color.success));
@@ -199,23 +203,48 @@ public class OpenSavingsActivity extends AppCompatActivity {
                         + "\nLãi dự kiến: +" + Format.money(interest()) + " VND"
                         + "\nTự động tái tục: " + (swRenew.isChecked() ? "Có" : "Không"))
                 .setNegativeButton("Huỷ", null)
-                .setPositiveButton("Mở sổ", (d, w) -> showSuccess())
+                .setPositiveButton("Mở sổ", (d, w) -> askPin(monthly))
                 .show();
     }
 
-    private void showSuccess() {
-        boolean monthly = rgInterest.getCheckedRadioButtonId() == R.id.rbMonthly;
-        Savings.Book book = Savings.open(this, MONTHS[selected], RATES[selected], amount(),
-                monthly, swRenew.isChecked());
+    private void askPin(boolean monthly) {
+        PinSheet.show(this, "Gửi tiết kiệm " + Format.money(amount()) + " VND", new PinSheet.Listener() {
+            @Override
+            public void onSuccess(String pinToken) {
+                Dto.SavingsReq req = new Dto.SavingsReq();
+                req.months = MONTHS[selected];
+                req.amount = amount();
+                req.monthlyInterest = monthly;
+                req.autoRenew = swRenew.isChecked();
+                req.pinToken = pinToken;
+                btnOpen.setEnabled(false);
+                Api.call(OpenSavingsActivity.this, Api.get().openSavings(req), r -> {
+                    AccountStore.setBalance(r.balance);
+                    showSuccess(r.savings);
+                }, e -> {
+                    btnOpen.setEnabled(true);
+                    Toast.makeText(OpenSavingsActivity.this, e.message, Toast.LENGTH_LONG).show();
+                });
+            }
+
+            @Override
+            public void onLocked(String message) {
+                Toast.makeText(OpenSavingsActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void showSuccess(Dto.Savings book) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Mở sổ thành công")
                 .setMessage("Sổ " + book.code + " · " + Format.money(book.amount) + " VND"
                         + "\nKỳ hạn " + book.months + " tháng, đáo hạn " + maturityDate())
                 .setNegativeButton("Xong", (d, w) -> finish())
-                .setPositiveButton("Xem sổ", (d, w) -> {
+                .setPositiveButton("Xem sổ", (d, w) -> Api.call(this, Api.get().savings(), list -> {
+                    Savings.set(list);
                     SavingsDetailActivity.open(this, book.code);
                     finish();
-                })
+                }, e -> finish()))
                 .setCancelable(false)
                 .show();
     }

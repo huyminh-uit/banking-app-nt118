@@ -3,6 +3,8 @@ package vn.edu.uit.bankingapp.ui.transfer;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -25,10 +27,12 @@ import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.List;
 
+import retrofit2.Call;
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Banks;
-import vn.edu.uit.bankingapp.data.MockData;
-import vn.edu.uit.bankingapp.data.Recipients;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.model.TransferRequest;
 import vn.edu.uit.bankingapp.ui.SubScreenActivity;
 import vn.edu.uit.bankingapp.utils.Format;
@@ -39,8 +43,6 @@ public class TransferActivity extends AppCompatActivity {
 
     public static final long FACE_LIMIT = 10_000_000;   // trên mức này phải xác thực khuôn mặt
     private static final long MIN_AMOUNT = 10_000;
-    private static final String MY_ACCOUNT = "1029384756";
-    private static final String DEFAULT_NOTE = "VUONG HUY MINH chuyen tien";
     private static final String EXTRA_PREFILL = "prefill";
 
     /** Mở màn chuyển tiền, có thể điền sẵn (từ QR, danh bạ, "Chuyển lại"). */
@@ -54,7 +56,11 @@ public class TransferActivity extends AppCompatActivity {
     private String receiverName = null;
     private boolean formatting = false;
 
-    private TextView tvBankTile, tvBankName, tvBankTag, tvReceiver;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private Runnable pendingLookup;
+    private Call<Dto.Lookup> lookupCall;
+
+    private TextView tvBankTile, tvBankName, tvBankTag, tvReceiver, tvFromBalance;
     private TextInputLayout tilAmount;
     private TextInputEditText edtAccount, edtAmount, edtNote;
     private MaterialButton btnContinue;
@@ -63,7 +69,7 @@ public class TransferActivity extends AppCompatActivity {
     private final ActivityResultLauncher<Intent> pickContact = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                    Recipients.Recipient r = (Recipients.Recipient)
+                    Dto.Recipient r = (Dto.Recipient)
                             result.getData().getSerializableExtra(ContactsActivity.EXTRA_RESULT);
                     if (r != null) fillRecipient(r.bankCode, r.accountNo);
                 }
@@ -100,17 +106,26 @@ public class TransferActivity extends AppCompatActivity {
         btnContinue = findViewById(R.id.btnContinue);
 
         // ----- Từ tài khoản -----
-        ((TextView) findViewById(R.id.tvFromAccount)).setText(MockData.ACCOUNT_NUMBER);
-        ((TextView) findViewById(R.id.tvFromBalance)).setText(
-                "Số dư: " + Format.money(MockData.BALANCE) + " VND");
+        ((TextView) findViewById(R.id.tvFromAccount)).setText(AccountStore.accountDisplay());
+        tvFromBalance = findViewById(R.id.tvFromBalance);
+        showBalance();
+        AccountStore.refresh(this, () -> {
+            showBalance();
+            validate();
+        });
         findViewById(R.id.cardFrom).setOnClickListener(v -> toast("Bạn đang có 1 tài khoản thanh toán"));
 
-        // ----- Người nhận gần đây -----
+        // ----- Người nhận gần đây (lấy từ lịch sử chuyển tiền, chưa có thì lấy danh bạ) -----
         findViewById(R.id.tvContacts).setOnClickListener(v -> openContacts());
         LinearLayout recentRow = findViewById(R.id.recentRow);
-        List<Recipients.Recipient> saved = Recipients.saved(this);
-        for (int i = 0; i < saved.size() && i < 3; i++) addRecent(recentRow, saved.get(i));
         addAddButton(recentRow);
+        Api.call(this, Api.get().recentRecipients(), recent -> {
+            if (!recent.isEmpty()) {
+                showRecent(recentRow, recent);
+            } else {
+                Api.call(this, Api.get().recipients(), saved -> showRecent(recentRow, saved), e -> { });
+            }
+        }, e -> { });
 
         // ----- Ngân hàng -----
         findViewById(R.id.cardBank).setOnClickListener(v ->
@@ -151,7 +166,7 @@ public class TransferActivity extends AppCompatActivity {
         }
 
         // ----- Nội dung -----
-        edtNote.setText(DEFAULT_NOTE);
+        edtNote.setText(Ui.norm(AccountStore.ownerName()).toUpperCase(Ui.VI) + " chuyen tien");
         edtNote.addTextChangedListener(new SimpleWatcher(s -> validate()));
 
         btnContinue.setOnClickListener(v -> goConfirm());
@@ -169,7 +184,17 @@ public class TransferActivity extends AppCompatActivity {
         lookup();
     }
 
-    private void addRecent(LinearLayout row, Recipients.Recipient r) {
+    private void showBalance() {
+        tvFromBalance.setText("Số dư: " + Format.money(AccountStore.balance()) + " VND");
+    }
+
+    private void showRecent(LinearLayout row, List<Dto.Recipient> list) {
+        row.removeAllViews();
+        for (int i = 0; i < list.size() && i < 3; i++) addRecent(row, list.get(i));
+        addAddButton(row);
+    }
+
+    private void addRecent(LinearLayout row, Dto.Recipient r) {
         View item = getLayoutInflater().inflate(R.layout.item_recent, row, false);
         TextView avatar = item.findViewById(R.id.tvAvatar);
         avatar.setText(Ui.initials(r.name));
@@ -215,21 +240,47 @@ public class TransferActivity extends AppCompatActivity {
         tvBankTag.setVisibility(bank.isInternal() ? View.VISIBLE : View.GONE);
     }
 
-    /** Tra tên chủ tài khoản theo ngân hàng + số tài khoản. */
+    /** Tra tên chủ tài khoản qua API (đợi người dùng ngừng gõ 0,4 giây rồi mới hỏi). */
     private void lookup() {
         String d = Ui.digits(edtAccount.getText());
         receiverName = null;
+        if (pendingLookup != null) handler.removeCallbacks(pendingLookup);
+        if (lookupCall != null) lookupCall.cancel();
 
         if (d.length() < 6) {
             tvReceiver.setVisibility(View.GONE);
-        } else if (bank.isInternal() && d.equals(MY_ACCOUNT)) {
-            showReceiver("Đây là tài khoản của bạn", false);
-        } else {
-            receiverName = Recipients.lookup(bank.code, d);
-            if (receiverName != null) showReceiver("✓  " + receiverName, true);
-            else showReceiver("Không tìm thấy tài khoản tại " + bank.shortName, false);
+            validate();
+            return;
         }
+        if (bank.isInternal() && d.equals(AccountStore.accountNo())) {
+            showReceiver("Đây là tài khoản của bạn", false);
+            validate();
+            return;
+        }
+        showReceiver("Đang tra cứu tên người nhận…", true);
+        tvReceiver.setTextColor(Ui.color(this, R.color.text_secondary));
         validate();
+
+        Banks.Bank b = bank;
+        pendingLookup = () -> {
+            lookupCall = Api.get().lookup(b.code, d);
+            Api.call(this, lookupCall, r -> {
+                // Người dùng đã sửa số khác trong lúc chờ thì bỏ kết quả cũ
+                if (!d.equals(Ui.digits(edtAccount.getText())) || b != bank) return;
+                if (r.isOwn) {
+                    showReceiver("Đây là tài khoản của bạn", false);
+                } else {
+                    receiverName = r.name;
+                    showReceiver("✓  " + r.name, true);
+                }
+                validate();
+            }, e -> {
+                if (!d.equals(Ui.digits(edtAccount.getText())) || b != bank) return;
+                showReceiver(e.message, false);
+                validate();
+            });
+        };
+        handler.postDelayed(pendingLookup, 400);
     }
 
     private void showReceiver(String text, boolean ok) {
@@ -252,8 +303,8 @@ public class TransferActivity extends AppCompatActivity {
         long a = amount();
 
         String error = null, helper = null;
-        if (a > MockData.BALANCE) {
-            error = "Số dư không đủ (khả dụng " + Format.money(MockData.BALANCE) + " VND)";
+        if (a > AccountStore.balance()) {
+            error = "Số dư không đủ (khả dụng " + Format.money(AccountStore.balance()) + " VND)";
         } else if (a > 0 && a < MIN_AMOUNT) {
             error = "Số tiền tối thiểu " + Format.money(MIN_AMOUNT) + " VND";
         } else if (a > FACE_LIMIT) {
@@ -264,6 +315,13 @@ public class TransferActivity extends AppCompatActivity {
 
         btnContinue.setEnabled(receiverName != null && error == null
                 && a >= MIN_AMOUNT && !note().isEmpty());
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (lookupCall != null) lookupCall.cancel();
+        super.onDestroy();
     }
 
     private void goConfirm() {

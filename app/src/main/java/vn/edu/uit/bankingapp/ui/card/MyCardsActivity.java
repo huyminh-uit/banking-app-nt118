@@ -27,7 +27,7 @@ import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Cards;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
@@ -86,7 +86,7 @@ public class MyCardsActivity extends AppCompatActivity {
         if (owned == null || owned.isEmpty()) return;
         Cards.Type t = current();
         ((TextView) findViewById(R.id.tvCardName)).setText(t.fullName);
-        ((TextView) findViewById(R.id.tvCardSub)).setText("Liên kết TK " + MockData.ACCOUNT_NUMBER);
+        ((TextView) findViewById(R.id.tvCardSub)).setText("Liên kết TK " + AccountStore.accountDisplay());
 
         TextView status = findViewById(R.id.tvStatus);
         boolean active = !Cards.setting(this, t.key, Cards.SET_LOCKED) && !Cards.setting(this, t.key, Cards.SET_LOST);
@@ -119,7 +119,7 @@ public class MyCardsActivity extends AppCompatActivity {
         addAction(grid, R.drawable.ic_wallet, "Hạn mức", () -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Hạn mức thẻ")
                 .setMessage("Thanh toán và rút tiền tối đa " + Format.money(Cards.DEBIT_DAILY_LIMIT)
-                        + " VND/ngày, trừ vào số dư tài khoản " + MockData.ACCOUNT_NUMBER + ".")
+                        + " VND/ngày, trừ vào số dư tài khoản " + AccountStore.accountDisplay() + ".")
                 .setPositiveButton("Đóng", null)
                 .show());
         addAction(grid, R.drawable.ic_settings, "Cài đặt", () -> CardDetailActivity.open(this, t.key));
@@ -148,14 +148,14 @@ public class MyCardsActivity extends AppCompatActivity {
         if (Cards.setting(this, t.key, Cards.SET_LOCKED)) {
             PinSheet.show(this, "Mở khoá " + t.fullName, new PinSheet.Listener() {
                 @Override
-                public void onSuccess() {
+                public void onSuccess(String pinToken) {
                     Cards.setSetting(MyCardsActivity.this, t.key, Cards.SET_LOCKED, false);
                     Toast.makeText(MyCardsActivity.this, "Đã mở khoá thẻ", Toast.LENGTH_SHORT).show();
                     refresh();
                 }
 
                 @Override
-                public void onLocked() {
+                public void onLocked(String message) {
                     Toast.makeText(MyCardsActivity.this, "Nhập sai PIN quá 3 lần, thử lại sau",
                             Toast.LENGTH_LONG).show();
                 }
@@ -182,7 +182,7 @@ public class MyCardsActivity extends AppCompatActivity {
         }
         PinSheet.show(this, "Xem số thẻ " + t.fullName, new PinSheet.Listener() {
             @Override
-            public void onSuccess() {
+            public void onSuccess(String pinToken) {
                 showingFull = t;
                 refresh();
                 handler.removeCallbacksAndMessages(null);
@@ -193,7 +193,7 @@ public class MyCardsActivity extends AppCompatActivity {
             }
 
             @Override
-            public void onLocked() {
+            public void onLocked(String message) {
                 Toast.makeText(MyCardsActivity.this, "Nhập sai PIN quá 3 lần, thử lại sau", Toast.LENGTH_LONG).show();
             }
         });

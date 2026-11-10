@@ -1,5 +1,7 @@
 package vn.edu.uit.bankingapp.ui.auth;
 
+import android.content.Context;
+import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -14,13 +16,24 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
-import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /** Màn 11: đặt mật khẩu mới, có thanh độ mạnh và danh sách điều kiện. */
 public class NewPasswordActivity extends AppCompatActivity {
+
+    private static final String EXTRA_TOKEN = "verify_token";
+
+    /** verifyToken: nhận được sau khi xác thực OTP quên mật khẩu. */
+    public static Intent intent(Context c, String verifyToken) {
+        return new Intent(c, NewPasswordActivity.class).putExtra(EXTRA_TOKEN, verifyToken);
+    }
 
     private static final String[] RULES = {
             "Ít nhất 8 ký tự",
@@ -56,12 +69,30 @@ public class NewPasswordActivity extends AppCompatActivity {
 
         edtPassword.addTextChangedListener(new TransferActivity.SimpleWatcher(s -> update()));
         edtConfirm.addTextChangedListener(new TransferActivity.SimpleWatcher(s -> update()));
-        btnSave.setOnClickListener(v -> {
-            AppSettings.setPassword(this, text(edtPassword));   // sau này gọi API đổi mật khẩu ở đây
+        btnSave.setOnClickListener(v -> save());
+        update();
+    }
+
+    private void save() {
+        String token = getIntent().getStringExtra(EXTRA_TOKEN);
+        btnSave.setEnabled(false);
+        btnSave.setText("Đang lưu…");
+        Api.call(this, Api.get().resetPassword(new Dto.ResetPasswordReq(token, text(edtPassword))), ok -> {
+            // Mọi phiên cũ đã bị đăng xuất ở backend
+            TokenStore.clear();
             setResult(RESULT_OK);
             finish();
+        }, e -> {
+            btnSave.setText("Lưu mật khẩu");
+            update();
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Chưa đổi được mật khẩu")
+                    .setMessage(e.message)
+                    .setPositiveButton("Đã hiểu", (d, w) -> {
+                        if (e.is("OTP_REQUIRED")) finish();
+                    })
+                    .show();
         });
-        update();
     }
 
     private String text(TextInputEditText e) {

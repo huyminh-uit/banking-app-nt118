@@ -21,13 +21,18 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
+import android.widget.Toast;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.Profile;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
 import vn.edu.uit.bankingapp.ui.auth.OtpActivity;
 import vn.edu.uit.bankingapp.ui.transfer.FaceVerifyActivity;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
-import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Steps;
 import vn.edu.uit.bankingapp.utils.Ui;
 
@@ -48,14 +53,18 @@ public class ChangePasswordActivity extends AppCompatActivity {
     private LinearLayout rules;
     private MaterialButton btnNext;
 
+    private String verifyToken;
+
     private final ActivityResultLauncher<Intent> face = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
-                if (r.getResultCode() == RESULT_OK) done();
+                if (r.getResultCode() == RESULT_OK) submit();
             });
 
     private final ActivityResultLauncher<Intent> otp = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
-                if (r.getResultCode() == RESULT_OK) face.launch(FaceVerifyActivity.intentPassword(this));
+                if (r.getResultCode() != RESULT_OK) return;
+                verifyToken = OtpActivity.token(r.getData());
+                face.launch(FaceVerifyActivity.intentPassword(this));
             });
 
     @Override
@@ -96,7 +105,7 @@ public class ChangePasswordActivity extends AppCompatActivity {
                 p.length() >= 8,
                 p.matches(".*[a-z].*") && p.matches(".*[A-Z].*"),
                 p.matches(".*\\d.*"),
-                !p.isEmpty() && !p.equals(current) && !AppSettings.isRecentPassword(this, p)};
+                !p.isEmpty() && !p.equals(current)};
 
         rules.removeAllViews();
         boolean all = true;
@@ -116,16 +125,32 @@ public class ChangePasswordActivity extends AppCompatActivity {
 
     private void next() {
         if (!update()) return;
-        if (!AppSettings.checkPassword(this, text(edtCurrent))) {
-            tilCurrent.setError("Mật khẩu hiện tại không đúng");
-            return;
-        }
-        otp.launch(OtpActivity.intentSteps(this, Profile.phone(this)));
+        btnNext.setEnabled(false);
+        Api.call(this, Api.get().checkPassword(new Dto.PasswordCheckReq(text(edtCurrent))), ok -> {
+            btnNext.setEnabled(true);
+            otp.launch(OtpActivity.changePassword(this));
+        }, e -> {
+            btnNext.setEnabled(true);
+            if (e.is("WRONG_PASSWORD")) tilCurrent.setError(e.message);
+            else Toast.makeText(this, e.message, Toast.LENGTH_LONG).show();
+        });
     }
 
-    /** Màn 57: lưu mật khẩu mới, báo thành công rồi buộc đăng nhập lại. */
-    private void done() {
-        AppSettings.setPassword(this, text(edtNew));
+    /** Gửi mật khẩu mới lên backend (kèm verifyToken của bước OTP). */
+    private void submit() {
+        Api.call(this, Api.get().changePassword(
+                new Dto.ChangePasswordReq(verifyToken, text(edtCurrent), text(edtNew))), r -> done(r.otherDevicesLoggedOut), e -> {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Chưa đổi được mật khẩu")
+                    .setMessage(e.message)
+                    .setPositiveButton("Đã hiểu", null)
+                    .show();
+        });
+    }
+
+    /** Màn 57: báo thành công rồi buộc đăng nhập lại (backend đã đăng xuất mọi thiết bị). */
+    private void done(int others) {
+        TokenStore.clear();
 
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.title = "Đổi mật khẩu thành công";
@@ -134,7 +159,7 @@ public class ChangePasswordActivity extends AppCompatActivity {
         s.row("Thời gian", new SimpleDateFormat("HH:mm · dd/MM/yyyy", Ui.VI).format(new Date()))
                 .row("Thiết bị", deviceName())
                 .row("Xác thực", "Mật khẩu cũ · OTP · Khuôn mặt")
-                .row("Thiết bị khác đã đăng xuất", "1 thiết bị");
+                .row("Thiết bị khác đã đăng xuất", others + " thiết bị");
         s.note = "Nếu không phải bạn thực hiện thay đổi này, hãy gọi ngay 1900 1234 để khoá tài khoản.";
         s.primaryText = "Đăng nhập lại";
         s.primaryAction = ResultActivity.ACTION_LOGIN;

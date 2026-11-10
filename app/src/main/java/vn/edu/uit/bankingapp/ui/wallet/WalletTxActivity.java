@@ -10,7 +10,7 @@ import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Wallets;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
@@ -43,7 +43,7 @@ public class WalletTxActivity extends AppCompatActivity {
 
         LinearLayout rows = findViewById(R.id.rows);
         Ui.addRow(getLayoutInflater(), rows, "Thời gian", t.time + " · " + t.day);
-        Ui.addRow(getLayoutInflater(), rows, "Tài khoản trừ tiền", MockData.ACCOUNT_NUMBER);
+        Ui.addRow(getLayoutInflater(), rows, "Tài khoản trừ tiền", AccountStore.accountDisplay());
         Ui.addRow(getLayoutInflater(), rows, "Đơn vị nhận", w.name);
         Ui.addRow(getLayoutInflater(), rows, "Cửa hàng", t.merchant);
         Ui.addRow(getLayoutInflater(), rows, "Nội dung", t.content);

@@ -9,6 +9,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -21,6 +24,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 
 public class SecuritySettingsActivity extends AppCompatActivity {
@@ -64,14 +70,12 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         LinearLayout custom = findViewById(R.id.groupCustom);
         addSwitch(custom, R.drawable.ic_eye_off, R.color.teal, R.color.teal_soft,
                 "Ẩn số dư ở trang chủ", null, AppSettings.KEY_HIDE_BALANCE, false);
-        addSwitch(custom, R.drawable.ic_moon, R.color.info, R.color.info_soft,
-                "Chế độ tối", null, AppSettings.KEY_DARK, false);
 
         // ----- KHÁC -----
         LinearLayout other = findViewById(R.id.groupOther);
         addLink(other, R.drawable.ic_lock, R.color.primary, "Đổi mật khẩu",
                 () -> startActivity(new Intent(this, ChangePasswordActivity.class)));
-        addLink(other, R.drawable.ic_phone, R.color.teal, "Thiết bị đã đăng nhập (2)",
+        addLink(other, R.drawable.ic_phone, R.color.teal, "Thiết bị đã đăng nhập",
                 this::showDevices);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
@@ -128,11 +132,7 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         }
 
         AppSettings.set(this, key, on);
-        if (key.equals(AppSettings.KEY_DARK) && on) {
-            toast("Đã lưu. Giao diện tối sẽ có ở bản sau");
-        } else {
-            toast((on ? "Đã bật: " : "Đã tắt: ") + title);
-        }
+        toast((on ? "Đã bật: " : "Đã tắt: ") + title);
     }
 
     private void setSilently(MaterialSwitch sw, boolean checked) {
@@ -156,15 +156,46 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         ImageViewCompat.setImageTintList(iv, ColorStateList.valueOf(color(color)));
     }
 
+    /** Danh sách thiết bị đang đăng nhập (lấy từ backend), bấm vào thiết bị khác để đăng xuất thiết bị đó. */
     private void showDevices() {
+        Api.call(this, Api.get().sessions(), list -> {
+            String[] items = new String[list.size()];
+            for (int i = 0; i < list.size(); i++) {
+                Dto.SessionInfo d = list.get(i);
+                items[i] = d.deviceName + (d.current ? " (máy này)" : "")
+                        + "\nLần cuối: " + time(d.lastUsedAt) + (d.ip == null ? "" : " · " + d.ip);
+            }
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Thiết bị đã đăng nhập (" + list.size() + ")")
+                    .setItems(items, (dialog, which) -> {
+                        Dto.SessionInfo d = list.get(which);
+                        if (d.current) {
+                            toast("Đây là máy bạn đang dùng");
+                            return;
+                        }
+                        confirmRevoke(d);
+                    })
+                    .setPositiveButton("Đóng", null)
+                    .show();
+        }, Api.toast(this));
+    }
+
+    private void confirmRevoke(Dto.SessionInfo d) {
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Thiết bị đã đăng nhập")
-                .setMessage("• Điện thoại Android (máy này)\n   Đang hoạt động\n\n"
-                        + "• Laptop Windows · Chrome\n   Lần cuối: 14/10/2026")
-                .setNeutralButton("Đăng xuất thiết bị khác", (d, w) ->
-                        toast("Đã đăng xuất 1 thiết bị khác"))
-                .setPositiveButton("Đóng", null)
+                .setTitle("Đăng xuất thiết bị này?")
+                .setMessage(d.deviceName + " sẽ phải đăng nhập lại bằng mật khẩu.")
+                .setNegativeButton("Huỷ", null)
+                .setPositiveButton("Đăng xuất", (x, w) -> Api.call(this, Api.get().revokeSession(d.id),
+                        ok -> toast("Đã đăng xuất " + d.deviceName), Api.toast(this)))
                 .show();
+    }
+
+    private static String time(String iso) {
+        try {
+            return Instant.parse(iso).atZone(Transaction.VN).format(DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy"));
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private int color(int res) {

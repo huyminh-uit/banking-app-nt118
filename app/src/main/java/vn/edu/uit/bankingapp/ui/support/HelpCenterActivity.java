@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Locale;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
@@ -83,11 +83,11 @@ public class HelpCenterActivity extends AppCompatActivity {
 
     /** Chọn giao dịch cần tra soát → gửi yêu cầu. */
     private void requestCheck() {
-        List<Transaction> list = MockData.getTransactions();
+        List<Transaction> list = AccountStore.recent();
         String[] items = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
             Transaction t = list.get(i);
-            items[i] = t.name + "  " + Format.signedMoney(t.amount, t.isIn);
+            items[i] = t.title() + "  " + Format.signedMoney(t.amount, t.isIn());
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Chọn giao dịch cần tra soát")
@@ -96,8 +96,8 @@ public class HelpCenterActivity extends AppCompatActivity {
                     String code = String.format(Locale.US, "TS%06d", System.currentTimeMillis() % 1_000_000);
                     new MaterialAlertDialogBuilder(this)
                             .setTitle("Đã gửi yêu cầu tra soát")
-                            .setMessage("Mã yêu cầu: " + code + "\nGiao dịch: " + t.name + " "
-                                    + Format.signedMoney(t.amount, t.isIn) + " VND\n\n"
+                            .setMessage("Mã yêu cầu: " + code + "\nGiao dịch: " + t.title() + " "
+                                    + Format.signedMoney(t.amount, t.isIn()) + " VND\n\n"
                                     + "Ngân hàng sẽ phản hồi trong 3–5 ngày làm việc qua mục Thông báo.")
                             .setPositiveButton("Đã hiểu", null)
                             .show();

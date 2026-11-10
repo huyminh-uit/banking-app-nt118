@@ -25,7 +25,7 @@ import com.google.android.material.textfield.TextInputLayout;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Cards;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
@@ -65,9 +65,9 @@ public class CardDetailActivity extends AppCompatActivity {
         btnEye.setOnClickListener(v -> toggleNumber());
 
         LinearLayout rows = findViewById(R.id.rows);
-        Ui.addRow(getLayoutInflater(), rows, "Chủ thẻ", Ui.norm(MockData.OWNER_NAME).toUpperCase(Ui.VI));
+        Ui.addRow(getLayoutInflater(), rows, "Chủ thẻ", Ui.norm(AccountStore.ownerName()).toUpperCase(Ui.VI));
         Ui.addRow(getLayoutInflater(), rows, "Hiệu lực đến", Cards.EXPIRY);
-        Ui.addRow(getLayoutInflater(), rows, "Tài khoản liên kết", MockData.ACCOUNT_NUMBER);
+        Ui.addRow(getLayoutInflater(), rows, "Tài khoản liên kết", AccountStore.accountDisplay());
         Ui.addRow(getLayoutInflater(), rows, "Hạn mức thanh toán",
                 Format.money(Cards.DEBIT_DAILY_LIMIT) + " VND/ngày");
 
@@ -125,14 +125,14 @@ public class CardDetailActivity extends AppCompatActivity {
             setSilently(sw, true);
             PinSheet.show(this, "Mở khoá " + type.fullName, new PinSheet.Listener() {
                 @Override
-                public void onSuccess() {
+                public void onSuccess(String pinToken) {
                     Cards.setSetting(CardDetailActivity.this, type.key, Cards.SET_LOCKED, false);
                     toast("Đã mở khoá thẻ");
                     render();
                 }
 
                 @Override
-                public void onLocked() {
+                public void onLocked(String message) {
                     toast("Nhập sai PIN quá 3 lần, thử lại sau");
                 }
             });
@@ -177,7 +177,7 @@ public class CardDetailActivity extends AppCompatActivity {
         }
         PinSheet.show(this, "Xem số thẻ " + type.fullName, new PinSheet.Listener() {
             @Override
-            public void onSuccess() {
+            public void onSuccess(String pinToken) {
                 full = true;
                 render();
                 handler.removeCallbacksAndMessages(null);
@@ -188,7 +188,7 @@ public class CardDetailActivity extends AppCompatActivity {
             }
 
             @Override
-            public void onLocked() {
+            public void onLocked(String message) {
                 toast("Nhập sai PIN quá 3 lần, thử lại sau");
             }
         });
@@ -198,12 +198,12 @@ public class CardDetailActivity extends AppCompatActivity {
     private void changePin() {
         PinSheet.show(this, "Xác thực để đổi mã PIN thẻ", new PinSheet.Listener() {
             @Override
-            public void onSuccess() {
+            public void onSuccess(String pinToken) {
                 askNewPin(null);
             }
 
             @Override
-            public void onLocked() {
+            public void onLocked(String message) {
                 toast("Nhập sai PIN quá 3 lần, thử lại sau");
             }
         });
@@ -256,7 +256,7 @@ public class CardDetailActivity extends AppCompatActivity {
                 .positive("Báo mất", true, () -> PinSheet.show(this, "Xác nhận báo mất " + type.fullName,
                         new PinSheet.Listener() {
                             @Override
-                            public void onSuccess() {
+                            public void onSuccess(String pinToken) {
                                 Cards.setSetting(CardDetailActivity.this, type.key, Cards.SET_LOST, true);
                                 Cards.setSetting(CardDetailActivity.this, type.key, Cards.SET_LOCKED, true);
                                 toast("Đã khoá thẻ. Gọi 1900 1234 nếu cần hỗ trợ thêm");
@@ -264,7 +264,7 @@ public class CardDetailActivity extends AppCompatActivity {
                             }
 
                             @Override
-                            public void onLocked() {
+                            public void onLocked(String message) {
                                 toast("Nhập sai PIN quá 3 lần, thử lại sau");
                             }
                         }))

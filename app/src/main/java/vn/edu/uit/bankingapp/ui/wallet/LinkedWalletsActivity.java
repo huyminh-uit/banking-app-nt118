@@ -18,7 +18,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Wallets;
 import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
@@ -85,7 +85,7 @@ public class LinkedWalletsActivity extends AppCompatActivity {
         WalletsActivity.tile(card.findViewById(R.id.tvTile), w);
         ((TextView) card.findViewById(R.id.tvName)).setText(w.name);
         ((TextView) card.findViewById(R.id.tvSince)).setText("Từ " + Wallets.since(this, w.key) + " · TK "
-                + MockData.ACCOUNT_NUMBER);
+                + AccountStore.accountDisplay());
 
         boolean enabled = Wallets.isEnabled(this, w.key);
         TextView status = card.findViewById(R.id.tvStatus);
@@ -130,14 +130,14 @@ public class LinkedWalletsActivity extends AppCompatActivity {
                     PinSheet.show(this, "Đổi hạn mức " + w.name + " thành " + Format.money(value) + " VND/ngày",
                             new PinSheet.Listener() {
                                 @Override
-                                public void onSuccess() {
+                                public void onSuccess(String pinToken) {
                                     Wallets.setLimit(LinkedWalletsActivity.this, w.key, value);
                                     Toast.makeText(LinkedWalletsActivity.this, "Đã đổi hạn mức", Toast.LENGTH_SHORT).show();
                                     render();
                                 }
 
                                 @Override
-                                public void onLocked() {
+                                public void onLocked(String message) {
                                     Toast.makeText(LinkedWalletsActivity.this, "Nhập sai PIN quá 3 lần, thử lại sau",
                                             Toast.LENGTH_LONG).show();
                                 }

@@ -30,6 +30,7 @@ import com.google.android.material.datepicker.MaterialDatePicker;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashSet;
 import java.util.List;
@@ -37,7 +38,7 @@ import java.util.Set;
 import java.util.TimeZone;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.api.Api;
 import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.ui.SubScreenActivity;
 import vn.edu.uit.bankingapp.utils.Categories;
@@ -49,7 +50,7 @@ public class HistoryFragment extends Fragment {
 
     private static final int TYPE_ALL = 0, TYPE_IN = 1, TYPE_OUT = 2;
     private static final int P_NONE = -1, P_7 = 0, P_30 = 1, P_MONTH = 2, P_CUSTOM = 3;
-    private static final int YEAR = 2026; // năm của dữ liệu mẫu
+    private static final int PAGE = 100;
 
     /** Điều kiện lọc hiện tại. */
     private static class Filter {
@@ -77,10 +78,12 @@ public class HistoryFragment extends Fragment {
 
     private final SimpleDateFormat dayFormat = new SimpleDateFormat("dd/MM/yyyy", Ui.VI);
 
-    private List<Transaction> transactions;
+    private final List<Transaction> transactions = new ArrayList<>();
+    private boolean hasMore = false, loading = false, loadedOnce = false;
+    private Long nextBefore = null;
     private Filter filter = new Filter();
-    private Calendar latest;          // ngày mới nhất trong dữ liệu, coi như "hôm nay"
-    private int monthOffset = 0;      // 0 = tháng của ngày mới nhất, -1 = tháng trước...
+    private Calendar latest;          // hôm nay
+    private int monthOffset = 0;      // 0 = tháng này, -1 = tháng trước...
 
     private LinearLayout listContainer;
     private TextView tvEmpty, tvMonth, tvTotalIn, tvTotalOut;
@@ -118,13 +121,7 @@ public class HistoryFragment extends Fragment {
         btnFilter = view.findViewById(R.id.btnFilter);
         btnSearch = view.findViewById(R.id.btnSearch);
 
-        transactions = MockData.getTransactions();
-        latest = Calendar.getInstance();
-        latest.setTimeInMillis(0);
-        for (Transaction t : transactions) {
-            Calendar d = dateOf(t);
-            if (d.after(latest)) latest = d;
-        }
+        latest = startOfDayCal(System.currentTimeMillis());
 
         chipGroup.setOnCheckedStateChangeListener((group, ids) -> {
             if (syncingChips) return;
@@ -137,18 +134,84 @@ public class HistoryFragment extends Fragment {
         view.findViewById(R.id.btnPrevMonth).setOnClickListener(v -> changeMonth(-1));
         view.findViewById(R.id.btnNextMonth).setOnClickListener(v -> changeMonth(1));
 
-        render();
+        tvEmpty.setText("Đang tải lịch sử giao dịch…");
+        tvEmpty.setVisibility(View.VISIBLE);
+    }
+
+    /** Mỗi lần mở lại tab thì tải trang mới nhất (có giao dịch vừa làm). */
+    @Override
+    public void onResume() {
+        super.onResume();
+        reload();
+    }
+
+    private void reload() {
+        if (loading) return;
+        loading = true;
+        Api.call(this, Api.get().transactions(PAGE, null), page -> {
+            loading = false;
+            loadedOnce = true;
+            transactions.clear();
+            transactions.addAll(page.items);
+            hasMore = page.hasMore;
+            nextBefore = page.nextBefore;
+            render();
+            ensureLoaded();
+        }, e -> {
+            loading = false;
+            if (!loadedOnce) {
+                tvEmpty.setText(e.message);
+                tvEmpty.setVisibility(View.VISIBLE);
+            }
+        });
+    }
+
+    /** Đang xem tháng / khoảng thời gian cũ hơn dữ liệu đã tải thì tải thêm trang trước đó. */
+    private void ensureLoaded() {
+        if (!hasMore || loading || transactions.isEmpty()) return;
+        long oldest = transactions.get(transactions.size() - 1).millis();
+        if (oldest <= periodStart()) return;
+        loading = true;
+        Api.call(this, Api.get().transactions(PAGE, nextBefore), page -> {
+            loading = false;
+            transactions.addAll(page.items);
+            hasMore = page.hasMore;
+            nextBefore = page.nextBefore;
+            render();
+            ensureLoaded();
+        }, e -> loading = false);
+    }
+
+    /** Thời điểm bắt đầu của khoảng đang xem (mili giây). */
+    private long periodStart() {
+        switch (filter.period) {
+            case P_7:
+            case P_30: {
+                Calendar start = (Calendar) latest.clone();
+                start.add(Calendar.DAY_OF_MONTH, filter.period == P_7 ? -6 : -29);
+                return start.getTimeInMillis();
+            }
+            case P_MONTH: {
+                Calendar m = (Calendar) latest.clone();
+                m.set(Calendar.DAY_OF_MONTH, 1);
+                return m.getTimeInMillis();
+            }
+            case P_CUSTOM:
+                return startOfDay(filter.from);
+            default:
+                return selectedMonth().getTimeInMillis();
+        }
     }
 
     // ================== Lọc & vẽ danh sách ==================
 
-    /** "HÔM NAY, 15/10" -> 15/10/2026 */
     private Calendar dateOf(Transaction t) {
-        String dm = t.dateLabel.substring(t.dateLabel.indexOf(',') + 1).trim();
-        String[] p = dm.split("/");
+        return startOfDayCal(t.millis());
+    }
+
+    private Calendar startOfDayCal(long millis) {
         Calendar c = Calendar.getInstance();
-        c.clear();
-        c.set(YEAR, Integer.parseInt(p[1]) - 1, Integer.parseInt(p[0]));
+        c.setTimeInMillis(startOfDay(millis));
         return c;
     }
 
@@ -192,7 +255,8 @@ public class HistoryFragment extends Fragment {
 
     private boolean matchesOthers(Transaction t) {
         if (!filter.categories.isEmpty() && !filter.categories.contains(Categories.of(t))) return false;
-        if (!filter.query.isEmpty() && !Ui.norm(t.name + " " + t.note).contains(Ui.norm(filter.query))) return false;
+        if (!filter.query.isEmpty() && !Ui.norm(t.title() + " " + t.note + " " + t.code)
+                .contains(Ui.norm(filter.query))) return false;
         return true;
     }
 
@@ -224,18 +288,19 @@ public class HistoryFragment extends Fragment {
 
         for (Transaction t : transactions) {
             if (!inPeriod(dateOf(t)) || !matchesOthers(t)) continue;
-            if (t.isIn) totalIn += t.amount;
+            if (t.isIn()) totalIn += t.amount;
             else totalOut += t.amount;
 
-            if (filter.type == TYPE_IN && !t.isIn) continue;
-            if (filter.type == TYPE_OUT && t.isIn) continue;
+            if (filter.type == TYPE_IN && !t.isIn()) continue;
+            if (filter.type == TYPE_OUT && t.isIn()) continue;
 
-            if (!t.dateLabel.equals(currentDate)) {
+            String label = t.dateLabel();
+            if (!label.equals(currentDate)) {
                 View group = inf.inflate(R.layout.item_history_group, listContainer, false);
-                ((TextView) group.findViewById(R.id.tvDate)).setText(t.dateLabel);
+                ((TextView) group.findViewById(R.id.tvDate)).setText(label);
                 groupList = group.findViewById(R.id.groupList);
                 listContainer.addView(group);
-                currentDate = t.dateLabel;
+                currentDate = label;
             }
             View row = inf.inflate(R.layout.item_transaction, groupList, false);
             bindRow(row, t);
@@ -247,7 +312,8 @@ public class HistoryFragment extends Fragment {
         tvTotalOut.setText(Format.signedMoney(totalOut, false));
         tvEmpty.setVisibility(count == 0 ? View.VISIBLE : View.GONE);
         if (count == 0) {
-            tvEmpty.setText(filter.active() ? "Không có giao dịch phù hợp bộ lọc" : "Chưa có giao dịch trong tháng này");
+            tvEmpty.setText(loading ? "Đang tải…"
+                    : filter.active() ? "Không có giao dịch phù hợp bộ lọc" : "Chưa có giao dịch trong tháng này");
         }
     }
 
@@ -263,19 +329,20 @@ public class HistoryFragment extends Fragment {
             monthOffset += delta;
         }
         render();
+        ensureLoaded();
     }
 
     private void bindRow(View row, Transaction t) {
         ImageView ic = row.findViewById(R.id.ivIcon);
-        ic.setImageResource(t.isIn ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
-        ImageViewCompat.setImageTintList(ic, ColorStateList.valueOf(color(t.isIn ? R.color.success : R.color.danger)));
+        ic.setImageResource(t.isIn() ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
+        ImageViewCompat.setImageTintList(ic, ColorStateList.valueOf(color(t.isIn() ? R.color.success : R.color.danger)));
         row.findViewById(R.id.iconBox).setBackgroundTintList(
-                ColorStateList.valueOf(color(t.isIn ? R.color.success_soft : R.color.danger_soft)));
-        ((TextView) row.findViewById(R.id.tvName)).setText(t.name);
-        ((TextView) row.findViewById(R.id.tvSub)).setText(t.note);
+                ColorStateList.valueOf(color(t.isIn() ? R.color.success_soft : R.color.danger_soft)));
+        ((TextView) row.findViewById(R.id.tvName)).setText(t.title());
+        ((TextView) row.findViewById(R.id.tvSub)).setText(t.subtitle());
         TextView tvAmount = row.findViewById(R.id.tvAmount);
-        tvAmount.setText(Format.signedMoney(t.amount, t.isIn));
-        tvAmount.setTextColor(color(t.isIn ? R.color.success : R.color.danger));
+        tvAmount.setText(Format.signedMoney(t.amount, t.isIn()));
+        tvAmount.setTextColor(color(t.isIn() ? R.color.success : R.color.danger));
         row.setOnClickListener(v -> TransactionDetailActivity.open(requireContext(), t));
     }
 
@@ -396,6 +463,7 @@ public class HistoryFragment extends Fragment {
             filter = draft;
             syncTypeChips();
             render();
+            ensureLoaded();
             dialog.dismiss();
         });
 

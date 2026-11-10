@@ -12,7 +12,7 @@ import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
  * Liên kết ví điện tử (màn 84–90). Chỉ hiện chữ cái đầu trên ô màu, không dùng logo thật.
- * Chưa có backend nên trạng thái liên kết lưu trong máy; mặc định đã liên kết sẵn Ví MoMo.
+ * Trạng thái liên kết và hạn mức ví lưu trên máy của người dùng.
  */
 public final class Wallets {
 
@@ -60,11 +60,8 @@ public final class Wallets {
         }
     }
 
-    // Lịch sử mẫu, sau này lấy từ API
-    private static final Tx[] HISTORY = {
-            new Tx("momo", "Cửa hàng tiện lợi Sao Mai", "Sao Mai", "18:20", "15/10/2026", "MOMO MP-58210",
-                    "LK26288 1820 07", 150_000, 12_300_000)
-    };
+    // Giao dịch thanh toán qua ví (ví đối tác gửi về sau khi liên kết)
+    private static final Tx[] HISTORY = {};
 
     private static final String PREFS = "wallets";
 
@@ -80,7 +77,7 @@ public final class Wallets {
     }
 
     public static boolean isLinked(Context c, String key) {
-        return prefs(c).getBoolean(key + "_linked", key.equals("momo"));
+        return prefs(c).getBoolean(key + "_linked", false);
     }
 
     public static String since(Context c, String key) {

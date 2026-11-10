@@ -11,6 +11,7 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.camera.core.CameraSelector;
+import androidx.camera.core.ImageAnalysis;
 import androidx.camera.core.Preview;
 import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.camera.view.PreviewView;
@@ -20,12 +21,16 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.common.util.concurrent.ListenableFuture;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.ui.FaceCheck;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
  * Màn 92: đăng nhập bằng khuôn mặt (bảng trượt từ dưới lên màn đăng nhập).
- * Camera trước chạy thật; bước nhận diện đang giả lập (sau này so khớp với ảnh eKYC trên server).
+ * Camera trước + ML Kit kiểm tra người thật (nhìn thẳng, chớp mắt), đạt thì đăng nhập bằng phiên đã lưu trên máy.
  */
 public class FaceLoginSheet {
 
@@ -37,6 +42,8 @@ public class FaceLoginSheet {
     private final BottomSheetDialog dialog;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ProcessCameraProvider provider;
+    private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
+    private FaceCheck check;
 
     private FaceLoginSheet(AppCompatActivity activity, Runnable onSuccess) {
         this.activity = activity;
@@ -66,19 +73,26 @@ public class FaceLoginSheet {
         dialog.setOnDismissListener(d -> {
             handler.removeCallbacksAndMessages(null);
             if (provider != null) provider.unbindAll();
+            analyzer.shutdown();
+            if (check != null) check.close();
         });
 
-        startCamera(preview, ivFace);
+        check = new FaceCheck(new FaceCheck.Listener() {
+            @Override
+            public void onStatus(String text, float progress) {
+                tvStatus.setText(text);
+            }
 
-        // Giả lập nhận diện: 2,5 giây
-        handler.postDelayed(() -> {
-            tvStatus.setText("✓  Đã nhận diện");
-            tvStatus.setTextColor(Ui.color(activity, R.color.success));
-            handler.postDelayed(() -> {
-                dialog.dismiss();
-                onSuccess.run();
-            }, 500);
-        }, 2500);
+            @Override
+            public void onPassed() {
+                tvStatus.setTextColor(Ui.color(activity, R.color.success));
+                handler.postDelayed(() -> {
+                    dialog.dismiss();
+                    onSuccess.run();
+                }, 500);
+            }
+        });
+        startCamera(preview, ivFace);
 
         dialog.show();
     }
@@ -90,8 +104,12 @@ public class FaceLoginSheet {
                 provider = future.get();
                 Preview preview = new Preview.Builder().build();
                 preview.setSurfaceProvider(previewView.getSurfaceProvider());
+                ImageAnalysis analysis = new ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build();
+                analysis.setAnalyzer(analyzer, check);
                 provider.unbindAll();
-                provider.bindToLifecycle(activity, CameraSelector.DEFAULT_FRONT_CAMERA, preview);
+                provider.bindToLifecycle(activity, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis);
                 placeholder.setVisibility(View.GONE);
             } catch (Exception e) {
                 placeholder.setVisibility(View.VISIBLE);

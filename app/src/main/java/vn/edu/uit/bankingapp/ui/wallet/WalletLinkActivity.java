@@ -15,7 +15,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Profile;
 import vn.edu.uit.bankingapp.data.Wallets;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
@@ -56,8 +56,8 @@ public class WalletLinkActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.tvRequest)).setText(wallet.name + " yêu cầu liên kết với tài khoản của bạn");
 
         LinearLayout rows = findViewById(R.id.rows);
-        Ui.addRow(getLayoutInflater(), rows, "Tài khoản liên kết", MockData.ACCOUNT_NUMBER);
-        Ui.addRow(getLayoutInflater(), rows, "Chủ tài khoản", MockData.OWNER_NAME);
+        Ui.addRow(getLayoutInflater(), rows, "Tài khoản liên kết", AccountStore.accountDisplay());
+        Ui.addRow(getLayoutInflater(), rows, "Chủ tài khoản", AccountStore.ownerName());
         Ui.addRow(getLayoutInflater(), rows, "SĐT đăng ký ví", Profile.phone(this).replace(' ', ' '));
 
         String[] labels = new String[Wallets.LIMITS.length];
@@ -74,7 +74,7 @@ public class WalletLinkActivity extends AppCompatActivity {
 
         findViewById(R.id.btnReject).setOnClickListener(v -> finish());
         findViewById(R.id.btnAgree).setOnClickListener(v -> otp.launch(OtpActivity.intentCustom(this,
-                Profile.phone(this), "Xác thực liên kết",
+                "Xác thực liên kết",
                 "Mã 6 số đã gửi đến %s để xác nhận liên kết tài khoản với " + wallet.name + ".")));
     }
 
@@ -84,12 +84,12 @@ public class WalletLinkActivity extends AppCompatActivity {
 
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.title = "Liên kết thành công";
-        s.desc = "Tài khoản " + MockData.ACCOUNT_NUMBER + " đã liên kết với " + wallet.name
+        s.desc = "Tài khoản " + AccountStore.accountDisplay() + " đã liên kết với " + wallet.name
                 + ". Từ giờ bạn có thể chọn Banking App làm nguồn tiền khi thanh toán trên ví.";
         s.pairLetters = wallet.letters;
         s.pairColor = wallet.color;
         s.row("Ví điện tử", wallet.name)
-                .row("Tài khoản", MockData.ACCOUNT_NUMBER)
+                .row("Tài khoản", AccountStore.accountDisplay())
                 .row("Hạn mức", Format.money(limit) + " VND/ngày")
                 .row("Thời gian", new SimpleDateFormat("HH:mm · dd/MM/yyyy", Ui.VI).format(new Date()));
         s.secondaryText = "Xem ví đã liên kết";

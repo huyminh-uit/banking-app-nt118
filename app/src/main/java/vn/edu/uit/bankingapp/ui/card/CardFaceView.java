@@ -16,7 +16,7 @@ import androidx.core.content.res.ResourcesCompat;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Cards;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
@@ -163,7 +163,7 @@ public class CardFaceView extends View {
         // Tên chủ thẻ + logo
         paint.setTextSize(11.5f * s);
         paint.setColor(Color.argb(230, 255, 255, 255));
-        String name = holder != null ? holder : Ui.norm(MockData.OWNER_NAME).toUpperCase(Ui.VI);
+        String name = holder != null ? holder : Ui.norm(AccountStore.ownerName()).toUpperCase(Ui.VI);
         canvas.drawText(name, pad, h - pad, paint);
         paint.setColor(Color.WHITE);
         paint.setTypeface(Typeface.create(bold, Typeface.BOLD_ITALIC));

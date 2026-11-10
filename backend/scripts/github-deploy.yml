@@ -1,0 +1,24 @@
+# Tự deploy backend lên VPS Azure mỗi khi push lên nhánh main có thay đổi trong thư mục backend/
+# Cần tạo 3 secret trong repo (Settings → Secrets and variables → Actions):
+#   VPS_HOST  : tên miền hoặc IP của VM
+#   VPS_USER  : user đăng nhập VM (vd azureuser)
+#   VPS_KEY   : private key SSH dùng để đăng nhập VM
+name: Deploy backend
+
+on:
+  push:
+    branches: [main]
+    paths: ['backend/**']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: SSH vào VM và chạy deploy.sh
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_KEY }}
+          script: bash ~/banking-app/backend/scripts/deploy.sh

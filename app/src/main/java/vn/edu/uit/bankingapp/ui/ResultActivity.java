@@ -31,6 +31,7 @@ import vn.edu.uit.bankingapp.ui.auth.LoginActivity;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.Receipts;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
@@ -211,8 +212,8 @@ public class ResultActivity extends AppCompatActivity {
                     .putExtra(Intent.EXTRA_TEXT, spec.shareText);
             startActivity(Intent.createChooser(send, "Chia sẻ"));
         });
-        findViewById(R.id.btnReceipt).setOnClickListener(v ->
-                Toast.makeText(this, "Tải biên lai: đang làm", Toast.LENGTH_SHORT).show());
+        findViewById(R.id.btnReceipt).setOnClickListener(v -> Receipts.save(this, findViewById(R.id.content),
+                "BienLai_" + System.currentTimeMillis(), findViewById(R.id.shareRow), findViewById(R.id.cardAutoPay)));
 
         MaterialButton secondary = findViewById(R.id.btnSecondary);
         MaterialButton primary = findViewById(R.id.btnPrimary);

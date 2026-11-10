@@ -56,7 +56,7 @@ public final class NoticeDialog {
     }
 
     /** Nút chính. danger = true: viền đỏ chữ đỏ (hành động như Đăng xuất). */
-    public NoticeDialog positive(String text, boolean danger, Runnable action) {
+    public NoticeDialog positive(String text, boolean danger, @Nullable Runnable action) {
         MaterialButton b = view.findViewById(R.id.btnPositive);
         b.setText(text);
         if (danger) {
@@ -67,7 +67,7 @@ public final class NoticeDialog {
         }
         b.setOnClickListener(v -> {
             dialog.dismiss();
-            action.run();
+            if (action != null) action.run();
         });
         // Chỉ có 1 nút thì cho nút chiếm cả hàng
         if (view.findViewById(R.id.btnNegative).getVisibility() == View.GONE) {

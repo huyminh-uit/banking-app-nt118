@@ -19,15 +19,16 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.UUID;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
-import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.data.Banks;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.model.TransferRequest;
 import vn.edu.uit.bankingapp.utils.Format;
-import vn.edu.uit.bankingapp.utils.Limits;
 import vn.edu.uit.bankingapp.utils.MoneyWords;
 import vn.edu.uit.bankingapp.utils.Ui;
 
@@ -35,7 +36,6 @@ import vn.edu.uit.bankingapp.utils.Ui;
 public class ConfirmTransferActivity extends AppCompatActivity {
 
     private static final String EXTRA_REQ = "req";
-    private static final long PENDING_LIMIT = 5_000_000;
 
     public static Intent intent(Context c, TransferRequest req) {
         return new Intent(c, ConfirmTransferActivity.class).putExtra(EXTRA_REQ, req);
@@ -43,12 +43,15 @@ public class ConfirmTransferActivity extends AppCompatActivity {
 
     private TransferRequest req;
     private boolean needFace;
+    private String pinToken;
+    private String idempotencyKey;
+    private MaterialButton btnConfirm;
 
     private final ActivityResultLauncher<Intent> faceVerify = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK) {
                     req.faceVerified = true;
-                    done();
+                    submit();
                 } else {
                     Toast.makeText(this, "Chưa xác thực khuôn mặt, giao dịch chưa được thực hiện",
                             Toast.LENGTH_LONG).show();
@@ -69,6 +72,8 @@ public class ConfirmTransferActivity extends AppCompatActivity {
             return;
         }
         needFace = req.amount > TransferActivity.FACE_LIMIT;
+        idempotencyKey = savedInstanceState != null ? savedInstanceState.getString("idem") : null;
+        if (idempotencyKey == null) idempotencyKey = UUID.randomUUID().toString();
         Banks.Bank bank = Banks.find(req.bankCode);
 
         ((TextView) findViewById(R.id.tvAmount)).setText(Format.money(req.amount));
@@ -82,7 +87,7 @@ public class ConfirmTransferActivity extends AppCompatActivity {
                 Ui.groupAccount(req.accountNo) + " · " + bank.shortName);
 
         LinearLayout rows = findViewById(R.id.rows);
-        Ui.addRow(getLayoutInflater(), rows, "Từ tài khoản", MockData.ACCOUNT_NUMBER);
+        Ui.addRow(getLayoutInflater(), rows, "Từ tài khoản", AccountStore.accountDisplay());
         Ui.addRow(getLayoutInflater(), rows, "Phí giao dịch", "Miễn phí")
                 .setTextColor(Ui.color(this, R.color.success));
         Ui.addRow(getLayoutInflater(), rows, "Nội dung", req.note);
@@ -93,7 +98,7 @@ public class ConfirmTransferActivity extends AppCompatActivity {
         LinearLayout box = findViewById(R.id.boxNote);
         ImageView ivNote = findViewById(R.id.ivNote);
         TextView tvNote = findViewById(R.id.tvNote);
-        MaterialButton btnConfirm = findViewById(R.id.btnConfirm);
+        btnConfirm = findViewById(R.id.btnConfirm);
         if (needFace) {
             box.setBackgroundTintList(Ui.tint(this, R.color.warning_soft));
             ivNote.setImageResource(R.drawable.ic_face);
@@ -113,21 +118,30 @@ public class ConfirmTransferActivity extends AppCompatActivity {
         btnConfirm.setOnClickListener(v -> askPin());
     }
 
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("idem", idempotencyKey);
+    }
+
     private void askPin() {
         String sub = "Xác nhận chuyển " + Format.money(req.amount) + " VND đến " + req.receiverName;
         PinSheet.show(this, sub, new PinSheet.Listener() {
             @Override
-            public void onSuccess() {
-                if (needFace) faceVerify.launch(FaceVerifyActivity.intent(ConfirmTransferActivity.this, req));
-                else done();
+            public void onSuccess(String pinToken) {
+                ConfirmTransferActivity.this.pinToken = pinToken;
+                if (needFace && !req.faceVerified) {
+                    faceVerify.launch(FaceVerifyActivity.intent(ConfirmTransferActivity.this, req));
+                } else {
+                    submit();
+                }
             }
 
             @Override
-            public void onLocked() {
+            public void onLocked(String message) {
                 new MaterialAlertDialogBuilder(ConfirmTransferActivity.this)
                         .setTitle("Tạm khoá giao dịch")
-                        .setMessage("Bạn đã nhập sai mã PIN 3 lần. Vui lòng thử lại sau 30 phút "
-                                + "hoặc gọi tổng đài 1900 1234 để được hỗ trợ.")
+                        .setMessage(message)
                         .setPositiveButton("Đã hiểu", (d, w) -> finish())
                         .setCancelable(false)
                         .show();
@@ -135,32 +149,49 @@ public class ConfirmTransferActivity extends AppCompatActivity {
         });
     }
 
-    /** Xong bước xác thực: kiểm tra hạn mức rồi mở màn kết quả, báo màn Chuyển tiền đóng lại. */
-    private void done() {
-        // Đang chờ duyệt eKYC thì hạn mức chỉ 5 triệu/ngày (màn 16) → màn 25 thất bại
-        if ("pending".equals(AppSettings.getEkycStatus(this)) && req.amount > PENDING_LIMIT) {
-            fail("E61 · Vượt hạn mức ngày",
-                    "Tài khoản đang chờ duyệt eKYC nên chỉ chuyển tối đa 5.000.000 VND/ngày.");
-            return;
-        }
-        // Hạn mức đặt ở màn 43
-        if (req.amount > Limits.PER_TRANSACTION) {
-            fail("E62 · Vượt hạn mức giao dịch",
-                    "Mỗi giao dịch tối đa " + Format.money(Limits.PER_TRANSACTION) + " VND.");
-            return;
-        }
-        if (Limits.usedToday() + req.amount > Limits.daily(this)) {
-            fail("E61 · Vượt hạn mức ngày", "Bạn đã dùng " + Format.money(Limits.usedToday()) + " / "
-                    + Format.money(Limits.daily(this)) + " VND hạn mức hôm nay. "
-                    + "Có thể tăng hạn mức ở Cá nhân → Hạn mức chuyển tiền.");
-            return;
-        }
-        startActivity(TransferResultActivity.intent(this, req));
-        setResult(RESULT_OK);
-        finish();
+    /** Gửi lệnh chuyển tiền lên backend. Cùng 1 màn xác nhận dùng chung 1 idempotencyKey nên bấm lại không bị trừ 2 lần. */
+    private void submit() {
+        Dto.TransferReq body = new Dto.TransferReq();
+        body.bankCode = req.bankCode;
+        body.accountNo = req.accountNo;
+        body.amount = req.amount;
+        body.note = req.note;
+        body.faceVerified = req.faceVerified;
+        body.pinToken = pinToken;
+        body.idempotencyKey = idempotencyKey;
+
+        setBusy(true);
+        Api.call(this, Api.get().transfer(body), r -> {
+            AccountStore.setBalance(r.balance);
+            startActivity(TransferResultActivity.intent(this, req, r.transaction));
+            setResult(RESULT_OK);
+            finish();
+        }, e -> {
+            setBusy(false);
+            if (e.isNetwork()) {
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle("Mất kết nối")
+                        .setMessage("Chưa nhận được kết quả từ ngân hàng. Bấm Thử lại để gửi lại lệnh, "
+                                + "giao dịch sẽ không bị trừ tiền 2 lần.")
+                        .setNegativeButton("Huỷ", null)
+                        .setPositiveButton("Thử lại", (d, w) -> submit())
+                        .show();
+            } else if (e.is("PIN_REQUIRED")) {
+                askPin();
+            } else if (e.is("FACE_REQUIRED")) {
+                faceVerify.launch(FaceVerifyActivity.intent(this, req));
+            } else {
+                fail(e.code, e.message);
+            }
+        });
     }
 
-    /** Màn 25: chuyển tiền thất bại. */
+    private void setBusy(boolean busy) {
+        btnConfirm.setEnabled(!busy);
+        btnConfirm.setText(busy ? "Đang chuyển tiền…" : (needFace ? "Tiếp tục xác thực khuôn mặt" : "Xác nhận"));
+    }
+
+    /** Màn 25: chuyển tiền thất bại (tiền chưa bị trừ). */
     private void fail(String code, String reason) {
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.success = false;

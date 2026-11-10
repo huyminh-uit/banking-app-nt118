@@ -83,22 +83,22 @@ public class ChatUi {
         card.setBackground(round(R.color.white, 16, 16, 4, 16));
 
         ImageView ic = new ImageView(a);
-        ic.setImageResource(t.isIn ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
-        ic.setImageTintList(Ui.tint(a, t.isIn ? R.color.success : R.color.danger));
+        ic.setImageResource(t.isIn() ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
+        ic.setImageTintList(Ui.tint(a, t.isIn() ? R.color.success : R.color.danger));
         ic.setPadding(Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8));
-        ic.setBackground(round(t.isIn ? R.color.success_soft : R.color.danger_soft, 10, 10, 10, 10));
+        ic.setBackground(round(t.isIn() ? R.color.success_soft : R.color.danger_soft, 10, 10, 10, 10));
         card.addView(ic, new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 36)));
 
         LinearLayout texts = new LinearLayout(a);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(Ui.dp(a, 10), 0, Ui.dp(a, 10), 0);
         TextView name = new TextView(a);
-        name.setText(t.name);
+        name.setText(t.title());
         name.setTextSize(14);
         name.setTypeface(name.getTypeface(), Typeface.BOLD);
         name.setTextColor(Ui.color(a, R.color.text_primary));
         TextView sub = new TextView(a);
-        sub.setText(t.note);
+        sub.setText(t.subtitle());
         sub.setTextSize(12);
         sub.setTextColor(Ui.color(a, R.color.text_muted));
         texts.addView(name);
@@ -106,10 +106,10 @@ public class ChatUi {
         card.addView(texts);
 
         TextView amount = new TextView(a);
-        amount.setText(Format.signedMoney(t.amount, t.isIn));
+        amount.setText(Format.signedMoney(t.amount, t.isIn()));
         amount.setTextSize(14);
         amount.setTypeface(amount.getTypeface(), Typeface.BOLD);
-        amount.setTextColor(Ui.color(a, t.isIn ? R.color.success : R.color.danger));
+        amount.setTextColor(Ui.color(a, t.isIn() ? R.color.success : R.color.danger));
         card.addView(amount);
 
         addBubble(card, true);

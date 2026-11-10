@@ -13,7 +13,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.button.MaterialButton;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Wallets;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
@@ -29,7 +29,7 @@ public class WalletsActivity extends AppCompatActivity {
         Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.topBar), findViewById(R.id.content));
         Ui.topBar(this, "Liên kết ví điện tử");
         ((TextView) findViewById(R.id.tvIntro)).setText("Liên kết một lần. Khi bạn thanh toán trên ví, tiền được trừ "
-                + "thẳng từ tài khoản " + MockData.ACCOUNT_NUMBER + " trong hạn mức bạn đặt.");
+                + "thẳng từ tài khoản " + AccountStore.accountDisplay() + " trong hạn mức bạn đặt.");
     }
 
     @Override

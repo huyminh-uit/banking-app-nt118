@@ -14,24 +14,26 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.materialswitch.MaterialSwitch;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
+import java.time.format.DateTimeFormatter;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Banks;
-import vn.edu.uit.bankingapp.data.Recipients;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.data.model.TransferRequest;
 import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.Receipts;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /** Màn 24 / 95: chuyển tiền thành công. */
 public class TransferResultActivity extends AppCompatActivity {
 
     private static final String EXTRA_REQ = "req";
+    private static final String EXTRA_TX = "tx";
 
-    public static Intent intent(Context c, TransferRequest req) {
-        return new Intent(c, TransferResultActivity.class).putExtra(EXTRA_REQ, req);
+    public static Intent intent(Context c, TransferRequest req, Transaction tx) {
+        return new Intent(c, TransferResultActivity.class).putExtra(EXTRA_REQ, req).putExtra(EXTRA_TX, tx);
     }
 
     private TransferRequest req;
@@ -47,16 +49,16 @@ public class TransferResultActivity extends AppCompatActivity {
         Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.content), findViewById(R.id.bottomBar));
 
         req = (TransferRequest) getIntent().getSerializableExtra(EXTRA_REQ);
-        if (req == null) {
+        Transaction tx = (Transaction) getIntent().getSerializableExtra(EXTRA_TX);
+        if (req == null || tx == null) {
             finish();
             return;
         }
         Banks.Bank bank = Banks.find(req.bankCode);
 
-        Date now = new Date();
-        String time = new SimpleDateFormat("HH:mm · EEEE, dd/MM/yyyy", Ui.VI).format(now);
-        String txCode = new SimpleDateFormat("'FT'yyDDD HHmm ss", Locale.US).format(now);
-        String amount = Format.money(req.amount) + " VND";
+        String time = tx.time().format(DateTimeFormatter.ofPattern("HH:mm · EEEE, dd/MM/yyyy", Ui.VI));
+        String txCode = tx.code;
+        String amount = Format.money(tx.amount) + " VND";
 
         ((TextView) findViewById(R.id.tvAmount)).setText(amount);
         ((TextView) findViewById(R.id.tvTime)).setText(time);
@@ -65,26 +67,35 @@ public class TransferResultActivity extends AppCompatActivity {
         Ui.addRow(getLayoutInflater(), rows, "Người nhận", req.receiverName);
         Ui.addRow(getLayoutInflater(), rows, "Số tài khoản", Ui.groupAccount(req.accountNo));
         Ui.addRow(getLayoutInflater(), rows, "Ngân hàng", bank.shortName);
-        Ui.addRow(getLayoutInflater(), rows, "Nội dung", req.note);
+        Ui.addRow(getLayoutInflater(), rows, "Nội dung", tx.note);
         Ui.addRow(getLayoutInflater(), rows, "Mã giao dịch", txCode);
+        Ui.addRow(getLayoutInflater(), rows, "Số dư sau giao dịch", Format.money(tx.balanceAfter) + " VND");
 
         findViewById(R.id.cardFace).setVisibility(req.faceVerified ? View.VISIBLE : View.GONE);
 
         cardSave = findViewById(R.id.cardSave);
         swSave = findViewById(R.id.swSave);
-        if (Recipients.isSaved(this, req.accountNo, req.bankCode)) cardSave.setVisibility(View.GONE);
+        // Đã có trong danh bạ thì ẩn ô "Lưu người nhận"
+        cardSave.setVisibility(View.GONE);
+        Api.call(this, Api.get().recipients(), list -> {
+            for (Dto.Recipient r : list) {
+                if (r.accountNo.equals(req.accountNo) && r.bankCode.equals(req.bankCode)) return;
+            }
+            cardSave.setVisibility(View.VISIBLE);
+        }, e -> { });
 
         findViewById(R.id.btnShare).setOnClickListener(v -> {
             String text = "Chuyển tiền thành công " + amount
                     + "\nNgười nhận: " + req.receiverName + " (" + bank.shortName + ")"
-                    + "\nNội dung: " + req.note
+                    + "\nNội dung: " + tx.note
                     + "\nMã giao dịch: " + txCode
                     + "\nThời gian: " + time;
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
             startActivity(Intent.createChooser(send, "Chia sẻ giao dịch"));
         });
+        View actions = (View) findViewById(R.id.btnShare).getParent();
         findViewById(R.id.btnReceipt).setOnClickListener(v ->
-                Toast.makeText(this, "Tải biên lai: đang làm", Toast.LENGTH_SHORT).show());
+                Receipts.save(this, findViewById(R.id.content), "BienLai_" + txCode, cardSave, actions));
 
         findViewById(R.id.btnNew).setOnClickListener(v -> {
             saveIfNeeded();
@@ -107,8 +118,10 @@ public class TransferResultActivity extends AppCompatActivity {
     /** Bật "Lưu người nhận" thì thêm vào danh bạ (màn 21). */
     private void saveIfNeeded() {
         if (saved || cardSave.getVisibility() != View.VISIBLE || !swSave.isChecked()) return;
-        Recipients.save(this, new Recipients.Recipient(req.receiverName, req.accountNo, req.bankCode));
         saved = true;
-        Toast.makeText(this, "Đã lưu " + req.receiverName + " vào danh bạ", Toast.LENGTH_SHORT).show();
+        String name = req.receiverName;
+        Api.call(Api.get().saveRecipient(new Dto.Recipient(req.accountNo, req.bankCode)),
+                r -> Toast.makeText(getApplicationContext(), "Đã lưu " + name + " vào danh bạ", Toast.LENGTH_SHORT).show(),
+                Api.toast(this));
     }
 }

@@ -3,6 +3,7 @@ package vn.edu.uit.bankingapp.ui.auth;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.Patterns;
+import android.view.View;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
@@ -15,8 +16,16 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
+import vn.edu.uit.bankingapp.MainActivity;
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.ApiClient;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.data.api.TokenStore;
+import vn.edu.uit.bankingapp.ui.BalanceWatcher;
 import vn.edu.uit.bankingapp.ui.ekyc.EkycGuideActivity;
+import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /** Màn 07: mở tài khoản. Bước 1 thông tin → bước 2 OTP (màn 08) → bước 3 tạo PIN (màn 09). */
@@ -26,16 +35,20 @@ public class RegisterActivity extends AppCompatActivity {
     private TextInputEditText edtName, edtPhone, edtEmail, edtPassword, edtConfirm;
     private MaterialCheckBox cbTerms;
 
-    // Bước 3: tạo PIN xong thì báo thành công
+    private String verifyToken;   // nhận được sau khi nhập đúng OTP
+
+    // Bước 3: tạo PIN xong thì gửi hồ sơ lên backend để mở tài khoản
     private final ActivityResultLauncher<Intent> createPin = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
-                if (r.getResultCode() == RESULT_OK) showDone();
+                if (r.getResultCode() == RESULT_OK) submitRegister(CreatePinActivity.pin(r.getData()));
             });
 
     // Bước 2: OTP đúng thì sang tạo PIN
     private final ActivityResultLauncher<Intent> otp = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
-                if (r.getResultCode() == RESULT_OK) createPin.launch(CreatePinActivity.createIntent(this));
+                if (r.getResultCode() != RESULT_OK) return;
+                verifyToken = OtpActivity.token(r.getData());
+                createPin.launch(CreatePinActivity.createIntent(this));
             });
 
     @Override
@@ -57,8 +70,15 @@ public class RegisterActivity extends AppCompatActivity {
         edtPassword = findViewById(R.id.edtPassword);
         edtConfirm = findViewById(R.id.edtConfirm);
         cbTerms = findViewById(R.id.cbTerms);
+        if (savedInstanceState != null) verifyToken = savedInstanceState.getString("verifyToken");
 
         findViewById(R.id.btnContinue).setOnClickListener(v -> submit());
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("verifyToken", verifyToken);
     }
 
     private String text(TextInputEditText e) {
@@ -85,7 +105,36 @@ public class RegisterActivity extends AppCompatActivity {
             Toast.makeText(this, "Bạn cần đồng ý với Điều khoản sử dụng", Toast.LENGTH_SHORT).show();
             return;
         }
-        otp.launch(OtpActivity.intent(this, email));
+        otp.launch(OtpActivity.register(this, email, phone));
+    }
+
+    private void submitRegister(String pin) {
+        if (verifyToken == null || pin == null) return;
+        Dto.RegisterReq req = new Dto.RegisterReq();
+        req.verifyToken = verifyToken;
+        req.fullName = text(edtName);
+        req.phone = Ui.digits(text(edtPhone));
+        req.email = text(edtEmail);
+        req.password = edtPassword.getText() == null ? "" : edtPassword.getText().toString();
+        req.pin = pin;
+        req.deviceName = ApiClient.deviceName();
+
+        View btn = findViewById(R.id.btnContinue);
+        btn.setEnabled(false);
+        Api.call(this, Api.get().register(req), s -> {
+            TokenStore.save(s.accessToken, s.refreshToken);
+            TokenStore.remember(s.user.phone, s.user.fullName);
+            AccountStore.save(s.user, s.account);
+            BalanceWatcher.reset(this);
+            showDone(s);
+        }, e -> {
+            btn.setEnabled(true);
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Chưa mở được tài khoản")
+                    .setMessage(e.message)
+                    .setPositiveButton("Đã hiểu", null)
+                    .show();
+        });
     }
 
     private boolean check(TextInputLayout til, boolean valid, String error) {
@@ -93,19 +142,27 @@ public class RegisterActivity extends AppCompatActivity {
         return valid;
     }
 
-    private void showDone() {
+    private void showDone(Dto.Session s) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Mở tài khoản thành công")
-                .setMessage("Xác thực CCCD (eKYC) để mở khoá hạn mức chuyển tiền đầy đủ. Chỉ mất khoảng 2 phút.")
-                .setNegativeButton("Để sau", (d, w) -> {
-                    Toast.makeText(this, "Đăng nhập bằng số điện thoại vừa đăng ký", Toast.LENGTH_LONG).show();
-                    finish();
-                })
-                .setPositiveButton("Xác thực ngay", (d, w) -> {
-                    startActivity(new Intent(this, EkycGuideActivity.class));
-                    finish();
-                })
+                .setMessage("Số tài khoản của bạn: " + AccountStore.accountDisplay()
+                        + "\nSố dư: " + Format.money(s.account.balance) + " VND"
+                        + "\n\nXác thực CCCD (eKYC) để nâng hạn mức chuyển tiền từ 5 triệu lên 200 triệu/ngày. "
+                        + "Chỉ mất khoảng 2 phút.")
+                .setNegativeButton("Để sau", (d, w) -> openMain(false))
+                .setPositiveButton("Xác thực ngay", (d, w) -> openMain(true))
                 .setCancelable(false)
                 .show();
+    }
+
+    private void openMain(boolean ekyc) {
+        Intent main = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        if (ekyc) {
+            startActivities(new Intent[]{main, new Intent(this, EkycGuideActivity.class)});
+        } else {
+            startActivity(main);
+        }
+        finish();
     }
 }

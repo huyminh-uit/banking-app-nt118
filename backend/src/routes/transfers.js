@@ -1,0 +1,160 @@
+const express = require('express');
+const crypto = require('crypto');
+const db = require('../db');
+const v = require('../utils/validate');
+const pin = require('../services/pin');
+const ledger = require('../services/ledger');
+const notify = require('../services/notify');
+const categories = require('../utils/categories');
+const { money, startOfTodayVN, txCode, upperNoAccent } = require('../utils/format');
+const { bad, forbidden, notFound } = require('../utils/errors');
+const { requireAuth } = require('../middleware/auth');
+const { wrap } = require('../middleware/error');
+const { effectiveDaily, PER_TRANSACTION, FACE_THRESHOLD } = require('./me');
+
+const INTERNAL = 'BAPP';
+const MIN_AMOUNT = 10000;
+
+const router = express.Router();
+router.use(requireAuth);
+
+async function myAccount(client, userId) {
+    return (await client.query('SELECT * FROM accounts WHERE user_id = $1', [userId])).rows[0];
+}
+
+/** Tra tên chủ tài khoản: nội bộ tìm trong bảng accounts, ngân hàng khác tìm qua bảng external_accounts. */
+async function findReceiver(bankCode, accountNo) {
+    if (bankCode === INTERNAL) {
+        const r = await db.query(
+            `SELECT a.id, a.account_no, a.user_id, a.status, u.full_name FROM accounts a
+             JOIN users u ON u.id = a.user_id WHERE a.account_no = $1`, [accountNo]);
+        const a = r.rows[0];
+        if (!a || a.status !== 'active') return null;
+        return { internal: true, accountId: a.id, userId: a.user_id, name: a.full_name, accountNo: a.account_no };
+    }
+    const r = await db.query(
+        'SELECT holder_name FROM external_accounts WHERE bank_code = $1 AND account_no = $2', [bankCode, accountNo]);
+    if (!r.rows.length) return null;
+    return { internal: false, name: r.rows[0].holder_name, accountNo };
+}
+
+// GET /accounts/lookup?bankCode=BAPP&accountNo=1122334455
+const lookupRouter = express.Router();
+lookupRouter.use(requireAuth);
+lookupRouter.get('/lookup', wrap(async (req, res) => {
+    const bankCode = v.str(req.query.bankCode).toUpperCase() || INTERNAL;
+    const accountNo = v.digits(req.query.accountNo);
+    if (accountNo.length < 6 || accountNo.length > 19) throw bad('INVALID_ACCOUNT', 'Số tài khoản không hợp lệ');
+    const bank = await db.query('SELECT short_name FROM banks WHERE code = $1', [bankCode]);
+    if (!bank.rows.length) throw bad('INVALID_BANK', 'Ngân hàng không hợp lệ');
+
+    const receiver = await findReceiver(bankCode, accountNo);
+    if (!receiver) throw notFound(`Không tìm thấy tài khoản tại ${bank.rows[0].short_name}`);
+    res.json({
+        bankCode, accountNo, name: receiver.name,
+        isOwn: receiver.internal && receiver.userId === req.user.id
+    });
+}));
+
+/**
+ * POST /transfers — chuyển tiền.
+ * body: bankCode, accountNo, amount, note, pinToken, faceVerified, idempotencyKey
+ */
+router.post('/', wrap(async (req, res) => {
+    const u = req.user;
+    const bankCode = v.str(req.body.bankCode).toUpperCase() || INTERNAL;
+    const accountNo = v.digits(req.body.accountNo);
+    const amount = v.amount(req.body.amount);
+    const note = v.note(req.body.note) || `${upperNoAccent(u.full_name)} chuyen tien`;
+    const faceVerified = req.body.faceVerified === true;
+    const idem = v.str(req.body.idempotencyKey).slice(0, 64) || null;
+
+    // Gửi lại cùng idempotencyKey (mạng chập chờn, bấm 2 lần) thì trả lại giao dịch cũ, không trừ tiền lần nữa
+    if (idem) {
+        const old = await db.query(
+            `SELECT t.* FROM transactions t JOIN accounts a ON a.id = t.account_id
+             WHERE a.user_id = $1 AND t.idempotency_key = $2`, [u.id, idem]);
+        if (old.rows.length) {
+            const acc = await myAccount(db, u.id);
+            return res.json({ transaction: ledger.toJson(old.rows[0]), balance: acc.balance, duplicated: true });
+        }
+    }
+
+    if (amount < MIN_AMOUNT) throw bad('AMOUNT_TOO_SMALL', `Số tiền tối thiểu ${money(MIN_AMOUNT)} VND`);
+    if (amount > PER_TRANSACTION) {
+        throw bad('E62', `Mỗi giao dịch tối đa ${money(PER_TRANSACTION)} VND`);
+    }
+    if (amount > FACE_THRESHOLD && !faceVerified) {
+        throw forbidden('FACE_REQUIRED', 'Giao dịch trên 10 triệu cần xác thực khuôn mặt');
+    }
+
+    const bank = (await db.query('SELECT * FROM banks WHERE code = $1', [bankCode])).rows[0];
+    if (!bank) throw bad('INVALID_BANK', 'Ngân hàng không hợp lệ');
+    const receiver = await findReceiver(bankCode, accountNo);
+    if (!receiver) throw notFound(`Không tìm thấy tài khoản tại ${bank.short_name}`);
+    if (receiver.internal && receiver.userId === u.id) throw bad('SAME_ACCOUNT', 'Không thể chuyển tiền cho chính tài khoản này');
+
+    pin.consume(u, req.body.pinToken);
+
+    const run = () => db.tx(async (c) => {
+        const mine = await myAccount(c, u.id);
+        // Khoá theo thứ tự id tăng dần để 2 người chuyển chéo cho nhau cùng lúc không bị deadlock
+        const ids = receiver.internal ? [mine.id, receiver.accountId].sort((a, b) => a - b) : [mine.id];
+        const locked = {};
+        for (const id of ids) locked[id] = await ledger.lock(c, id);
+        const from = locked[mine.id];
+
+        if (from.status !== 'active') throw forbidden('ACCOUNT_LOCKED', 'Tài khoản đang bị khoá');
+        if (from.balance < amount) {
+            throw bad('INSUFFICIENT_BALANCE', `Số dư không đủ (khả dụng ${money(from.balance)} VND)`, { balance: from.balance });
+        }
+        const daily = effectiveDaily(u);
+        const used = await ledger.usedToday(c, from.id, startOfTodayVN());
+        if (used + amount > daily) {
+            const msg = u.ekyc_status === 'verified'
+                ? `Bạn đã dùng ${money(used)} / ${money(daily)} VND hạn mức hôm nay. Có thể tăng hạn mức ở Cá nhân → Hạn mức chuyển tiền.`
+                : `Tài khoản chưa xác thực CCCD nên chỉ chuyển tối đa ${money(daily)} VND/ngày (đã dùng ${money(used)} VND).`;
+            throw bad('E61', msg, { usedToday: used, daily });
+        }
+
+        const ref = crypto.randomUUID();
+        const code = txCode();
+        const outTx = await ledger.post(c, from, {
+            code, direction: 'out', amount, type: 'transfer',
+            channel: receiver.internal ? 'internal' : 'napas247',
+            counterpartyName: receiver.name, counterpartyAccount: receiver.accountNo, counterpartyBank: bankCode,
+            note, category: categories.forTransfer(note, 'out'), faceVerified, transferRef: ref, idempotencyKey: idem
+        });
+        await notify.balanceChange(c, u.id, outTx);
+
+        if (receiver.internal) {
+            const to = locked[receiver.accountId];
+            const inTx = await ledger.post(c, to, {
+                code, direction: 'in', amount, type: 'transfer', channel: 'internal',
+                counterpartyName: u.full_name, counterpartyAccount: from.account_no, counterpartyBank: INTERNAL,
+                note, category: categories.forTransfer(note, 'in'), transferRef: ref
+            });
+            await notify.balanceChange(c, receiver.userId, inTx);
+        }
+        return { tx: outTx, balance: from.balance };
+    });
+
+    let result;
+    try {
+        result = await run();
+    } catch (e) {
+        // 2 request cùng idempotencyKey đến gần như cùng lúc: request sau trả về giao dịch của request trước
+        if (e.code === '23505' && idem) {
+            const old = await db.query(
+                `SELECT t.* FROM transactions t JOIN accounts a ON a.id = t.account_id
+                 WHERE a.user_id = $1 AND t.idempotency_key = $2`, [u.id, idem]);
+            const acc = await myAccount(db, u.id);
+            return res.json({ transaction: ledger.toJson(old.rows[0]), balance: acc.balance, duplicated: true });
+        }
+        throw e;
+    }
+
+    res.status(201).json({ transaction: ledger.toJson(result.tx), balance: result.balance });
+}));
+
+module.exports = { router, lookupRouter, myAccount, INTERNAL };

@@ -11,7 +11,7 @@ import java.util.Random;
 
 /**
  * Khoản vay (màn 71–82): 2 sản phẩm vay, cách tính lịch trả nợ và khoản vay đang có.
- * Chưa có backend nên khoản vay mẫu và hồ sơ đã gửi lưu trong máy.
+ * Hồ sơ vay đã gửi lưu trên máy của người dùng.
  */
 public final class Loans {
 

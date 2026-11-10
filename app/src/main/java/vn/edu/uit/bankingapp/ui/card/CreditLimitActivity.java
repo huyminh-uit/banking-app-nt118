@@ -30,8 +30,7 @@ import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
  * Màn 68 → 69: hạn mức đề xuất rồi gửi hồ sơ thẻ tín dụng.
- * Hạn mức tạm tính = 2 tháng thu nhập, làm tròn xuống bội số 10 triệu (10–100 triệu);
- * sau này backend dùng mô hình AI chấm điểm tín dụng.
+ * Hạn mức đề xuất = 2 tháng thu nhập, làm tròn xuống bội số 10 triệu (10–100 triệu).
  */
 public class CreditLimitActivity extends AppCompatActivity {
 

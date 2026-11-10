@@ -63,11 +63,12 @@
                     android:layout_height="60dp">
 
                     <TextView
+                        android:id="@+id/tvInitials"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:background="@drawable/bg_avatar_peach"
                         android:gravity="center"
-                        android:text="HM"
+                        android:text=""
                         android:textColor="@color/primary_dark"
                         android:textSize="22sp"
                         android:textStyle="bold" />
@@ -104,6 +105,7 @@
                         android:layout_marginTop="2dp" />
 
                     <TextView
+                        android:id="@+id/tvEkyc"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"

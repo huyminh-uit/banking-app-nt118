@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Loans;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
@@ -47,7 +47,7 @@ public class LoanDetailActivity extends AppCompatActivity {
             Loans.setAutoDebit(this, on);
             toast(on ? "Đã bật tự động trích nợ" : "Đã tắt tự động trích nợ. Nhớ trả trước ngày " + Loans.PAY_DAY);
         });
-        ((TextView) findViewById(R.id.tvAutoSub)).setText("Từ TK " + MockData.ACCOUNT_NUMBER + " vào ngày " + Loans.PAY_DAY);
+        ((TextView) findViewById(R.id.tvAutoSub)).setText("Từ TK " + AccountStore.accountDisplay() + " vào ngày " + Loans.PAY_DAY);
         findViewById(R.id.btnPay).setOnClickListener(v -> payNext());
         findViewById(R.id.btnSettle).setOnClickListener(v -> settle());
         findViewById(R.id.tvToggleAll).setOnClickListener(v -> {
@@ -129,14 +129,14 @@ public class LoanDetailActivity extends AppCompatActivity {
         if (next == null) return;
         PinSheet.show(this, "Trả kỳ " + next.index + ": " + Format.money(next.total) + " VND", new PinSheet.Listener() {
             @Override
-            public void onSuccess() {
+            public void onSuccess(String pinToken) {
                 Loans.payNext(LoanDetailActivity.this);
                 toast("Đã trả kỳ " + next.index);
                 render();
             }
 
             @Override
-            public void onLocked() {
+            public void onLocked(String message) {
                 toast("Nhập sai PIN quá 3 lần, thử lại sau");
             }
         });
@@ -151,19 +151,19 @@ public class LoanDetailActivity extends AppCompatActivity {
         new NoticeDialog(this, R.drawable.ic_wallet, R.color.primary, R.color.primary_soft, "Tất toán khoản vay?",
                 "Số tiền cần trả: " + Format.money(amount) + " VND (dư nợ gốc " + Format.money(a.remaining())
                         + " + lãi kỳ này " + Format.money(next.interest) + "). Tiền được trừ từ TK "
-                        + MockData.ACCOUNT_NUMBER + ".")
+                        + AccountStore.accountDisplay() + ".")
                 .negative("Huỷ", null)
                 .positive("Tất toán", false, () -> PinSheet.show(this, "Tất toán " + Format.money(amount) + " VND",
                         new PinSheet.Listener() {
                             @Override
-                            public void onSuccess() {
+                            public void onSuccess(String pinToken) {
                                 Loans.close(LoanDetailActivity.this);
                                 ResultActivity.Spec s = new ResultActivity.Spec();
                                 s.title = "Tất toán thành công";
                                 s.amount = amount;
                                 s.desc = "Khoản vay " + a.code + " đã được tất toán.";
                                 s.row("Mã khoản vay", a.code)
-                                        .row("Từ tài khoản", MockData.ACCOUNT_NUMBER)
+                                        .row("Từ tài khoản", AccountStore.accountDisplay())
                                         .row("Thời gian", new SimpleDateFormat("HH:mm · dd/MM/yyyy", Ui.VI).format(new Date()));
                                 s.primaryText = "Về trang Vay";
                                 s.primaryAction = ResultActivity.ACTION_OPEN;
@@ -173,7 +173,7 @@ public class LoanDetailActivity extends AppCompatActivity {
                             }
 
                             @Override
-                            public void onLocked() {
+                            public void onLocked(String message) {
                                 toast("Nhập sai PIN quá 3 lần, thử lại sau");
                             }
                         }))

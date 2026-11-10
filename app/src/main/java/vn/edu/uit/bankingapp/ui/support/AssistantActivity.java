@@ -28,7 +28,7 @@ import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
  * Màn 52: trợ lý AI trả lời câu hỏi thường gặp.
- * Hiện trả lời theo bộ câu hỏi soạn sẵn; sau này gọi Gemini qua backend.
+ * Trả lời theo bộ câu hỏi thường gặp của ngân hàng.
  */
 public class AssistantActivity extends AppCompatActivity {
 

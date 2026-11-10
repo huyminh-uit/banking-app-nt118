@@ -30,7 +30,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.io.OutputStream;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.QrCodes;
 import vn.edu.uit.bankingapp.utils.Ui;
@@ -38,7 +38,6 @@ import vn.edu.uit.bankingapp.utils.Ui;
 /** Màn 26: mã QR nhận tiền của tôi (tạo bằng thư viện ZXing). */
 public class MyQrActivity extends AppCompatActivity {
 
-    private static final String MY_ACCOUNT = "1029384756";
 
     private long amount = 0;
     private String note = "";
@@ -62,9 +61,9 @@ public class MyQrActivity extends AppCompatActivity {
         chipAmount = findViewById(R.id.chipAmount);
         chipNote = findViewById(R.id.chipNote);
 
-        ((TextView) findViewById(R.id.tvAvatar)).setText(Ui.initials(MockData.OWNER_NAME));
-        ((TextView) findViewById(R.id.tvName)).setText(MockData.OWNER_NAME);
-        ((TextView) findViewById(R.id.tvAccount)).setText(MockData.ACCOUNT_NUMBER);
+        ((TextView) findViewById(R.id.tvAvatar)).setText(Ui.initials(AccountStore.ownerName()));
+        ((TextView) findViewById(R.id.tvName)).setText(AccountStore.ownerName());
+        ((TextView) findViewById(R.id.tvAccount)).setText(AccountStore.accountDisplay());
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         findViewById(R.id.btnCopy).setOnClickListener(v -> copyAccount());
@@ -86,7 +85,7 @@ public class MyQrActivity extends AppCompatActivity {
 
     /** Tạo lại mã QR mỗi khi đổi số tiền / lời nhắn. */
     private void render() {
-        String payload = QrCodes.payload(MY_ACCOUNT, MockData.OWNER_NAME, amount, note);
+        String payload = QrCodes.payload(AccountStore.accountNo(), AccountStore.ownerName(), amount, note);
         qr = QrCodes.bitmap(payload, 600, Ui.color(this, R.color.text_primary));
         ivQr.setImageBitmap(qr);
 
@@ -150,13 +149,13 @@ public class MyQrActivity extends AppCompatActivity {
 
     private void copyAccount() {
         ClipboardManager cb = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        cb.setPrimaryClip(ClipData.newPlainText("Số tài khoản", MY_ACCOUNT));
+        cb.setPrimaryClip(ClipData.newPlainText("Số tài khoản", AccountStore.accountNo()));
         Toast.makeText(this, "Đã sao chép số tài khoản", Toast.LENGTH_SHORT).show();
     }
 
     private void share() {
-        String text = "Chuyển tiền cho " + MockData.OWNER_NAME
-                + "\nSố tài khoản: " + MockData.ACCOUNT_NUMBER + " · Banking App"
+        String text = "Chuyển tiền cho " + AccountStore.ownerName()
+                + "\nSố tài khoản: " + AccountStore.accountDisplay() + " · Banking App"
                 + (amount > 0 ? "\nSố tiền: " + Format.money(amount) + " VND" : "")
                 + (note.isEmpty() ? "" : "\nNội dung: " + note);
         Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);

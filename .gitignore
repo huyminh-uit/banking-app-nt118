@@ -19,3 +19,7 @@ local.properties
 /app/build
 # Thư mục tạm, không thuộc project
 Claude outputs/
+
+# Backend: thư viện cài bằng npm và file cấu hình chứa mật khẩu
+backend/node_modules/
+backend/.env

@@ -26,8 +26,12 @@ import androidx.fragment.app.Fragment;
 import java.io.File;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Profile;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.TokenStore;
+import vn.edu.uit.bankingapp.ui.ekyc.EkycGuideActivity;
+import vn.edu.uit.bankingapp.utils.Ui;
 import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.ui.support.HelpCenterActivity;
 import vn.edu.uit.bankingapp.ui.account.SavingsActivity;
@@ -56,7 +60,6 @@ public class ProfileFragment extends Fragment {
         });
         ViewCompat.requestApplyInsets(view);
 
-        ((TextView) view.findViewById(R.id.tvName)).setText(MockData.OWNER_NAME);
 
         LinearLayout groupAccount = view.findViewById(R.id.groupAccount);
         addRow(groupAccount, R.drawable.ic_user, R.color.info, "Thông tin cá nhân",
@@ -79,14 +82,31 @@ public class ProfileFragment extends Fragment {
         view.findViewById(R.id.btnLogout).setOnClickListener(v -> confirmLogout());
     }
 
-    /** Cập nhật lại SĐT và ảnh đại diện khi quay về từ màn Thông tin cá nhân. */
+    /** Cập nhật lại thông tin và ảnh đại diện khi quay về từ màn Thông tin cá nhân. */
     @Override
     public void onResume() {
         super.onResume();
+        render();
+        Api.call(this, Api.get().me(), p -> {
+            AccountStore.save(p);
+            render();
+        }, e -> { });
+    }
+
+    private void render() {
         View view = getView();
         if (view == null) return;
+        ((TextView) view.findViewById(R.id.tvName)).setText(AccountStore.ownerName());
+        ((TextView) view.findViewById(R.id.tvInitials)).setText(Ui.initials(AccountStore.ownerName()));
         ((TextView) view.findViewById(R.id.tvInfo)).setText(
-                Profile.phone(requireContext()).replace(' ', '\u00A0') + " · " + MockData.ACCOUNT_NUMBER);
+                AccountStore.phoneDisplay().replace(' ', '\u00A0') + " · " + AccountStore.accountDisplay());
+        TextView ekyc = view.findViewById(R.id.tvEkyc);
+        boolean verified = AccountStore.isVerified();
+        ekyc.setText(verified ? "Đã xác thực eKYC" : "Chưa xác thực CCCD  ›");
+        ekyc.setTextColor(ContextCompat.getColor(requireContext(), verified ? R.color.success : R.color.warning));
+        ekyc.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(requireContext(), verified ? R.color.success_soft : R.color.warning_soft)));
+        ekyc.setOnClickListener(verified ? null : v -> EkycGuideActivity.start(requireContext()));
         ImageView iv = view.findViewById(R.id.ivAvatar);
         File f = Profile.avatarFile(requireContext());
         Bitmap bmp = f.exists() ? BitmapFactory.decodeFile(f.getAbsolutePath()) : null;
@@ -117,9 +137,13 @@ public class ProfileFragment extends Fragment {
     /** Màn 44: xác nhận đăng xuất. */
     private void confirmLogout() {
         new NoticeDialog(requireContext(), R.drawable.ic_logout, R.color.danger, R.color.danger_soft,
-                "Đăng xuất?", "Lần sau bạn cần nhập mật khẩu hoặc dùng vân tay để đăng nhập lại.")
+                "Đăng xuất?", "Phiên đăng nhập trên máy này sẽ kết thúc. Lần sau bạn cần đăng nhập lại bằng mật khẩu.")
                 .negative("Huỷ", null)
                 .positive("Đăng xuất", true, () -> {
+                    // Báo backend thu hồi phiên này rồi xoá token trên máy
+                    Api.fire(Api.get().logout("Bearer " + TokenStore.access()));
+                    TokenStore.clear();
+                    AccountStore.clear();
                     Intent i = new Intent(requireContext(), LoginActivity.class);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                     startActivity(i);

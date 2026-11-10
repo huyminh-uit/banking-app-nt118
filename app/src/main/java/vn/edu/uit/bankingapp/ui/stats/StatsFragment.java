@@ -11,7 +11,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.ColorRes;
 import androidx.annotation.NonNull;
@@ -22,44 +21,40 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 
+import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.ui.SubScreenActivity;
 
 public class StatsFragment extends Fragment {
 
     private static final Locale VI = Locale.forLanguageTag("vi-VN");
-
-    private static final String[] CATEGORIES = {"Ăn uống", "Mua sắm", "Hoá đơn", "Di chuyển", "Khác"};
+    private static final int MONTHS = 6;   // cột biểu đồ: 6 tháng gần nhất
     private static final int[] CATEGORY_COLORS = {
             R.color.accent, R.color.info, R.color.peach, R.color.teal, R.color.cat_other};
-
-    // Tổng chi 6 tháng gần nhất (T5 → T10)
-    private static final String[] BAR_LABELS = {"T5", "T6", "T7", "T8", "T9", "T10"};
-    private static final long[] BAR_VALUES = {
-            2_100_000, 2_400_000, 1_900_000, 2_600_000, 2_100_000, 1_845_000};
-
-    // % theo danh mục của Tháng 8, 9, 10 (sau này lấy từ backend)
-    private static final int[][] PERCENTS = {
-            {35, 28, 20, 12, 5},
-            {36, 22, 25, 11, 6},
-            {38, 24, 22, 10, 6}
-    };
-
-    // Nhận xét mẫu, sau này thay bằng kết quả từ Gemini
-    private static final String[] AI_NOTES = {
-            "Tháng 8 bạn mua sắm nhiều hơn hẳn mọi tháng (28%). Đặt hạn mức mua sắm khoảng 600.000 VND/tháng sẽ dễ kiểm soát hơn.",
-            "Hoá đơn tăng lên 25% do tiền điện mùa nóng. Hạn chế bật điều hoà ban ngày có thể bớt 80.000 – 100.000 VND.",
-            "Ăn uống chiếm nhiều nhất (38%), phần lớn là trà sữa. Giảm 2 ly mỗi tuần, bạn tiết kiệm được khoảng 280.000 VND/tháng."
-    };
 
     private DonutChartView donut;
     private LinearLayout legend, barChart;
     private TextView tvTotalLabel, tvTotal, tvCompare, tvAiNote;
+    private ChipGroup chipMonths;
+    private final int[] chipIds = {R.id.chipM8, R.id.chipM9, R.id.chipM10};
+
+    // summaries[i]: tháng thứ i trong 6 tháng (0 = cũ nhất, 5 = tháng này)
+    private final Dto.Summary[] summaries = new Dto.Summary[MONTHS];
+    private final YearMonth[] months = new YearMonth[MONTHS];
+    private int selected = MONTHS - 1;
+    private boolean syncing = false;
 
     @Nullable
     @Override
@@ -90,71 +85,172 @@ public class StatsFragment extends Fragment {
         tvTotal = view.findViewById(R.id.tvTotal);
         tvCompare = view.findViewById(R.id.tvCompare);
         tvAiNote = view.findViewById(R.id.tvAiNote);
+        chipMonths = view.findViewById(R.id.chipMonths);
 
-        ChipGroup chipMonths = view.findViewById(R.id.chipMonths);
+        YearMonth now = YearMonth.now(Transaction.VN);
+        for (int i = 0; i < MONTHS; i++) months[i] = now.minusMonths(MONTHS - 1 - i);
+
+        // 3 chip = 3 tháng gần nhất
+        for (int k = 0; k < chipIds.length; k++) {
+            ((Chip) view.findViewById(chipIds[k])).setText("Tháng " + months[MONTHS - 3 + k].getMonthValue());
+        }
         chipMonths.setOnCheckedStateChangeListener((group, ids) -> {
-            if (ids.isEmpty()) return;
-            int id = ids.get(0);
-            if (id == R.id.chipM8) showMonth(0);
-            else if (id == R.id.chipM9) showMonth(1);
-            else showMonth(2);
+            if (syncing || ids.isEmpty()) return;
+            for (int k = 0; k < chipIds.length; k++) {
+                if (chipIds[k] == ids.get(0)) select(MONTHS - 3 + k);
+            }
         });
 
-        view.findViewById(R.id.btnCalendar).setOnClickListener(v -> toast("Chọn tháng khác: đang làm"));
+        view.findViewById(R.id.btnCalendar).setOnClickListener(v -> pickMonth());
         view.findViewById(R.id.tvAiMore).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), AiAnalysisActivity.class)));
 
-        showMonth(2); // mặc định Tháng 10
+        tvTotalLabel.setText("Tổng chi tháng " + months[selected].getMonthValue());
+        tvTotal.setText("…");
+        tvAiNote.setText("Đang phân tích chi tiêu…");
     }
 
-    /** m = 0 (T8), 1 (T9), 2 (T10) */
-    private void showMonth(int m) {
-        int barIndex = m + 3;
-        int monthNumber = 8 + m;
-        long total = BAR_VALUES[barIndex];
-        long prev = BAR_VALUES[barIndex - 1];
+    @Override
+    public void onResume() {
+        super.onResume();
+        load();
+    }
 
-        tvTotalLabel.setText("Tổng chi tháng " + monthNumber);
-        tvTotal.setText(Format.money(total));
+    /** Tải tổng thu chi của 6 tháng gần nhất. */
+    private void load() {
+        for (int i = 0; i < MONTHS; i++) {
+            int index = i;
+            String m = String.format(Locale.US, "%d-%02d", months[i].getYear(), months[i].getMonthValue());
+            Api.call(this, Api.get().summary(m), sum -> {
+                summaries[index] = sum;
+                renderBars(selected);
+                if (index == selected || index == selected - 1) select(selected);
+            }, e -> {
+                if (index == selected) tvAiNote.setText(e.message);
+            });
+        }
+    }
 
-        long diff = Math.round((total - prev) * 100.0 / prev);
-        boolean down = diff < 0;
-        tvCompare.setText((down ? "↓ " : "↑ ") + Math.abs(diff) + "% so với T" + (monthNumber - 1));
-        tvCompare.setTextColor(color(down ? R.color.success : R.color.danger));
-        tvCompare.setBackgroundTintList(ColorStateList.valueOf(
-                color(down ? R.color.success_soft : R.color.danger_soft)));
+    private void pickMonth() {
+        String[] labels = new String[MONTHS];
+        for (int i = 0; i < MONTHS; i++) {
+            labels[MONTHS - 1 - i] = "Tháng " + months[i].getMonthValue() + "/" + months[i].getYear();
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Chọn tháng")
+                .setSingleChoiceItems(labels, MONTHS - 1 - selected, (d, which) -> {
+                    d.dismiss();
+                    select(MONTHS - 1 - which);
+                })
+                .setNegativeButton("Huỷ", null)
+                .show();
+    }
 
-        // Chú thích + biểu đồ vòng
-        int[] colors = new int[CATEGORIES.length];
-        float[] values = new float[CATEGORIES.length];
+    /** Hiện số liệu của tháng thứ m (0..5). */
+    private void select(int m) {
+        selected = m;
+        syncing = true;
+        if (m >= MONTHS - 3) chipMonths.check(chipIds[m - (MONTHS - 3)]);
+        else chipMonths.clearCheck();
+        syncing = false;
+
+        YearMonth ym = months[m];
+        tvTotalLabel.setText("Tổng chi tháng " + ym.getMonthValue());
+        Dto.Summary sum = summaries[m];
+        renderBars(m);
+        if (sum == null) return;
+        tvTotal.setText(Format.money(sum.totalOut));
+
+        Dto.Summary prev = m > 0 ? summaries[m - 1] : null;
+        if (prev != null && prev.totalOut > 0) {
+            long diff = Math.round((sum.totalOut - prev.totalOut) * 100.0 / prev.totalOut);
+            boolean down = diff <= 0;
+            tvCompare.setVisibility(View.VISIBLE);
+            tvCompare.setText((down ? "↓ " : "↑ ") + Math.abs(diff) + "% so với T" + months[m - 1].getMonthValue());
+            tvCompare.setTextColor(color(down ? R.color.success : R.color.danger));
+            tvCompare.setBackgroundTintList(ColorStateList.valueOf(
+                    color(down ? R.color.success_soft : R.color.danger_soft)));
+        } else {
+            tvCompare.setVisibility(View.GONE);
+        }
+
+        // Biểu đồ vòng: 4 danh mục chi nhiều nhất + "Khác"
+        List<String> names = new ArrayList<>();
+        List<Long> totals = new ArrayList<>();
+        long others = 0;
+        for (Dto.CategoryTotal c : sum.categories) {
+            if (names.size() < 4 && !"Khác".equals(c.category)) {
+                names.add(c.category);
+                totals.add(c.total);
+            } else {
+                others += c.total;
+            }
+        }
+        if (others > 0) {
+            names.add("Khác");
+            totals.add(others);
+        }
+
+        int[] colors = new int[names.size()];
+        float[] values = new float[names.size()];
         legend.removeAllViews();
-        for (int i = 0; i < CATEGORIES.length; i++) {
-            colors[i] = color(CATEGORY_COLORS[i]);
-            values[i] = PERCENTS[m][i];
+        for (int i = 0; i < names.size(); i++) {
+            colors[i] = color(CATEGORY_COLORS[i % CATEGORY_COLORS.length]);
+            values[i] = totals.get(i);
+            int pct = sum.totalOut == 0 ? 0 : Math.round(totals.get(i) * 100f / sum.totalOut);
 
             View row = getLayoutInflater().inflate(R.layout.item_legend, legend, false);
             GradientDrawable dot = new GradientDrawable();
             dot.setShape(GradientDrawable.OVAL);
             dot.setColor(colors[i]);
             row.findViewById(R.id.dot).setBackground(dot);
-            ((TextView) row.findViewById(R.id.tvName)).setText(CATEGORIES[i]);
-            ((TextView) row.findViewById(R.id.tvPercent)).setText(PERCENTS[m][i] + "%");
+            ((TextView) row.findViewById(R.id.tvName)).setText(names.get(i));
+            ((TextView) row.findViewById(R.id.tvPercent)).setText(pct + "%");
             legend.addView(row);
         }
+        if (names.isEmpty()) {
+            TextView none = new TextView(requireContext());
+            none.setText("Chưa có khoản chi nào trong tháng");
+            none.setTextColor(color(R.color.text_secondary));
+            legend.addView(none);
+        }
         donut.setData(values, colors);
+        tvAiNote.setText(insight(sum, prev, names, totals));
+    }
 
-        tvAiNote.setText(AI_NOTES[m]);
-        renderBars(barIndex);
+    /** Nhận xét tự động từ số liệu thật của tháng. */
+    private String insight(Dto.Summary sum, @Nullable Dto.Summary prev, List<String> names, List<Long> totals) {
+        if (sum.totalOut == 0) {
+            return sum.totalIn > 0 ? "Tháng này bạn chưa chi tiêu gì, tiền vào " + Format.money(sum.totalIn) + " VND."
+                    : "Chưa có giao dịch nào trong tháng này.";
+        }
+        StringBuilder sb = new StringBuilder();
+        int pct = Math.round(totals.get(0) * 100f / sum.totalOut);
+        sb.append(names.get(0)).append(" chiếm nhiều nhất (").append(pct).append("%, ")
+                .append(Format.money(totals.get(0))).append(" VND). ");
+        if (prev != null && prev.totalOut > 0) {
+            long diff = sum.totalOut - prev.totalOut;
+            sb.append(diff <= 0 ? "Bạn chi ít hơn tháng trước " : "Bạn chi nhiều hơn tháng trước ")
+                    .append(Format.money(Math.abs(diff))).append(" VND. ");
+        }
+        long net = sum.totalIn - sum.totalOut;
+        sb.append(net >= 0 ? "Thu nhiều hơn chi " + Format.money(net) + " VND, có thể gửi tiết kiệm phần dư."
+                : "Chi vượt thu " + Format.money(-net) + " VND, nên xem lại các khoản " + names.get(0).toLowerCase(VI) + ".");
+        return sb.toString();
     }
 
     private void renderBars(int selected) {
         barChart.removeAllViews();
 
-        long max = 0;
-        for (long v : BAR_VALUES) max = Math.max(max, v);
+        long[] barValues = new long[MONTHS];
+        long max = 1;
+        for (int i = 0; i < MONTHS; i++) {
+            barValues[i] = summaries[i] == null ? 0 : summaries[i].totalOut;
+            max = Math.max(max, barValues[i]);
+        }
         int maxHeight = dp(90);
 
-        for (int i = 0; i < BAR_VALUES.length; i++) {
+        for (int i = 0; i < MONTHS; i++) {
             boolean sel = (i == selected);
 
             LinearLayout col = new LinearLayout(requireContext());
@@ -163,13 +259,13 @@ public class StatsFragment extends Fragment {
             col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
             TextView value = new TextView(requireContext());
-            value.setText(String.format(VI, "%.1f", BAR_VALUES[i] / 1_000_000f));
+            value.setText(String.format(VI, "%.1f", barValues[i] / 1_000_000f));
             value.setTextSize(12);
             value.setTextColor(color(sel ? R.color.primary : R.color.text_muted));
 
             View bar = new View(requireContext());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    dp(30), (int) (maxHeight * BAR_VALUES[i] / (float) max));
+                    dp(30), Math.max(dp(2), (int) (maxHeight * barValues[i] / (float) max)));
             lp.topMargin = dp(4);
             lp.bottomMargin = dp(6);
             bar.setLayoutParams(lp);
@@ -180,7 +276,7 @@ public class StatsFragment extends Fragment {
             bar.setBackground(bg);
 
             TextView label = new TextView(requireContext());
-            label.setText(BAR_LABELS[i]);
+            label.setText("T" + months[i].getMonthValue());
             label.setTextSize(13);
             label.setTextColor(color(sel ? R.color.text_primary : R.color.text_secondary));
             if (sel) label.setTypeface(label.getTypeface(), Typeface.BOLD);
@@ -198,9 +294,5 @@ public class StatsFragment extends Fragment {
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
-    }
-
-    private void toast(String msg) {
-        Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show();
     }
 }

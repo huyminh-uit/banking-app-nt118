@@ -17,7 +17,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.model.LoanRequest;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.utils.Chips;
@@ -32,7 +32,7 @@ import vn.edu.uit.bankingapp.utils.Ui;
 public class BusinessInfoActivity extends AppCompatActivity {
 
     private static final long MIN_REVENUE = 30_000_000L;
-    /** Gợi ý tạm: vay tối đa khoảng 3 tháng doanh thu (sau này AI phân tích dòng tiền thật). */
+    /** Gợi ý hạn mức: vay tối đa khoảng 3 tháng doanh thu. */
     private static final int REVENUE_MONTHS = 3;
 
     private LoanRequest req;
@@ -83,7 +83,7 @@ public class BusinessInfoActivity extends AppCompatActivity {
         chipAge = findViewById(R.id.chipAge);
         tvAi = findViewById(R.id.tvAi);
 
-        edtBizName.setText("Hộ kinh doanh " + capitalize(MockData.OWNER_NAME));
+        edtBizName.setText("Hộ kinh doanh " + capitalize(AccountStore.ownerName()));
         edtField.setText("Kinh doanh ăn uống");
         edtTax.setText("0318 765 432");
         MoneyInput.attach(edtRevenue, () -> {
@@ -98,7 +98,7 @@ public class BusinessInfoActivity extends AppCompatActivity {
 
         LinearLayout docs = findViewById(R.id.docs);
         Docs.add(docs, "Giấy đăng ký hộ kinh doanh", "gcn-dkhkd.jpg · đã tải lên", true, null);
-        Docs.add(docs, "Sao kê bán hàng 6 tháng", "Lấy tự động từ TK " + MockData.ACCOUNT_NUMBER, true, null);
+        Docs.add(docs, "Sao kê bán hàng 6 tháng", "Lấy tự động từ TK " + AccountStore.accountDisplay(), true, null);
         leaseRow = Docs.add(docs, "Hợp đồng thuê mặt bằng", "Không bắt buộc", false, () -> pickFile.launch("*/*"));
 
         findViewById(R.id.btnNext).setOnClickListener(v -> next());

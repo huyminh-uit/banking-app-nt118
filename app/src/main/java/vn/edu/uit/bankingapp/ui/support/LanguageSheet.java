@@ -7,7 +7,6 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.core.widget.ImageViewCompat;
 
@@ -24,14 +23,14 @@ import vn.edu.uit.bankingapp.utils.Ui;
 public final class LanguageSheet {
 
     public static final String KEY_LANGUAGE = "language";
-    private static final String[] CODES = {"vi", "en"};
-    private static final String[] NAMES = {"Tiếng Việt", "English"};
+    private static final String[] CODES = {"vi"};
+    private static final String[] NAMES = {"Tiếng Việt"};
     private static final String[] SUBS = {"Vietnamese", "Tiếng Anh"};
 
     private LanguageSheet() {}
 
     public static String currentName(Context c) {
-        return "en".equals(AppSettings.getString(c, KEY_LANGUAGE, "vi")) ? "English" : "Tiếng Việt";
+        return "Tiếng Việt";
     }
 
     /** onChanged nhận tên ngôn ngữ mới để cập nhật chữ trên màn hình gọi. */
@@ -83,10 +82,6 @@ public final class LanguageSheet {
         btn.setText("Xác nhận");
         btn.setOnClickListener(v -> {
             AppSettings.setString(c, KEY_LANGUAGE, chosen[0]);
-            if ("en".equals(chosen[0])) {
-                Toast.makeText(c, "Bản tiếng Anh đang được dịch, tạm thời app vẫn hiển thị tiếng Việt",
-                        Toast.LENGTH_LONG).show();
-            }
             onChanged.accept(currentName(c));
             dialog.dismiss();
         });

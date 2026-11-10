@@ -23,7 +23,7 @@ import java.util.Date;
 import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
@@ -128,11 +128,11 @@ public class ChatActivity extends AppCompatActivity {
 
     /** Dấu +: chọn một giao dịch để gửi cho nhân viên. */
     private void pickTransaction() {
-        List<Transaction> list = MockData.getTransactions();
+        List<Transaction> list = AccountStore.recent();
         String[] items = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
             Transaction t = list.get(i);
-            items[i] = t.name + "  " + Format.signedMoney(t.amount, t.isIn);
+            items[i] = t.title() + "  " + Format.signedMoney(t.amount, t.isIn());
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Gửi giao dịch")
@@ -140,8 +140,8 @@ public class ChatActivity extends AppCompatActivity {
                     Transaction t = list.get(which);
                     chat.transaction(t);
                     reply("Em kiểm tra rồi ạ, giao dịch " + Format.money(t.amount) + " VND "
-                            + (t.isIn ? "từ " : "đến ") + t.name + " đã thành công lúc "
-                            + t.note.split("·")[0].trim() + ". Anh nhờ người nhận kiểm tra lại giúp em nhé.");
+                            + (t.isIn() ? "từ " : "đến ") + t.title() + " đã thành công lúc "
+                            + t.fullTime() + ". Anh nhờ người nhận kiểm tra lại giúp em nhé.");
                 })
                 .show();
     }

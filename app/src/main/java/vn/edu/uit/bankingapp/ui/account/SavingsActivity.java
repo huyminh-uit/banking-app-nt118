@@ -18,6 +18,7 @@ import java.text.SimpleDateFormat;
 import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.api.Api;
 import vn.edu.uit.bankingapp.data.Savings;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
@@ -26,7 +27,6 @@ import vn.edu.uit.bankingapp.utils.Ui;
 public class SavingsActivity extends AppCompatActivity {
 
     private static final int[] MONTHS = {1, 3, 6, 12};
-    private static final double[] RATES = {3.0, 4.5, 5.2, 5.8};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -48,7 +48,7 @@ public class SavingsActivity extends AppCompatActivity {
             col.setGravity(Gravity.CENTER_HORIZONTAL);
 
             TextView rate = new TextView(this);
-            rate.setText(String.format(Ui.VI, "%.1f%%", RATES[i]));
+            rate.setText(String.format(Ui.VI, "%.1f%%", Savings.RATES[i]));
             rate.setTextSize(16);
             rate.setTextColor(Ui.color(this, best ? R.color.primary : R.color.text_primary));
             rate.setTypeface(rate.getTypeface(), android.graphics.Typeface.BOLD);
@@ -67,7 +67,11 @@ public class SavingsActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        render(); // mở sổ mới / tất toán xong quay lại thì cập nhật
+        render(); // hiện ngay danh sách đã có, rồi tải mới (mở sổ / tất toán xong quay lại)
+        Api.call(this, Api.get().savings(), list -> {
+            Savings.set(list);
+            render();
+        }, Api.toast(this));
     }
 
     private void render() {

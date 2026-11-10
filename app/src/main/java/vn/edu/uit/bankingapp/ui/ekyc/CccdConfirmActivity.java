@@ -28,6 +28,9 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.model.CccdInfo;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Ui;
@@ -166,12 +169,30 @@ public class CccdConfirmActivity extends AppCompatActivity {
             return;
         }
 
-        // Sau này gửi hồ sơ lên backend; giờ lưu trạng thái "chờ duyệt"
-        AppSettings.setEkycStatus(this, "pending");
-        AppSettings.setString(this, EkycStatusActivity.KEY_SENT_AT,
-                new SimpleDateFormat("HH:mm · dd/MM/yyyy", Ui.VI).format(new Date()));
-        startActivity(new Intent(this, EkycStatusActivity.class));
-        finish();
+        Dto.EkycReq req = new Dto.EkycReq();
+        req.idNumber = info.id;
+        req.fullName = info.name.trim();
+        req.dob = info.dob;
+        req.gender = info.gender;
+        req.issuedDate = info.issueDate;
+        req.address = info.address;
+
+        View btn = findViewById(R.id.btnSubmit);
+        btn.setEnabled(false);
+        Api.call(this, Api.get().submitEkyc(req), p -> {
+            AccountStore.save(p);
+            AppSettings.setString(this, EkycStatusActivity.KEY_SENT_AT,
+                    new SimpleDateFormat("HH:mm · dd/MM/yyyy", Ui.VI).format(new Date()));
+            startActivity(new Intent(this, EkycStatusActivity.class));
+            finish();
+        }, e -> {
+            btn.setEnabled(true);
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Hồ sơ chưa hợp lệ")
+                    .setMessage(e.message)
+                    .setPositiveButton("Sửa lại", null)
+                    .show();
+        });
     }
 
     /** Hiện ảnh vừa chụp thay cho icon trong ô. */

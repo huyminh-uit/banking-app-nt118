@@ -126,7 +126,7 @@ public class SearchActivity extends AppCompatActivity {
                 () -> SubScreenActivity.open(this, SubScreenActivity.SCREEN_HISTORY));
         add("Chức năng", "Thống kê chi tiêu", "bieu do chi tieu thang",
                 () -> SubScreenActivity.open(this, SubScreenActivity.SCREEN_STATS));
-        add("Chức năng", "Phân tích chi tiêu bằng AI", "ai gemini nhan xet ngan sach",
+        add("Chức năng", "Phân tích chi tiêu bằng AI", "ai tro ly nhan xet ngan sach",
                 () -> open(AiAnalysisActivity.class));
         add("Chức năng", "Quét QR", "qr vietqr ma thanh toan",
                 () -> open(ScanQrActivity.class));

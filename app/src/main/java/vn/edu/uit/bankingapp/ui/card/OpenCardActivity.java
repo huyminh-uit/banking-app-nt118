@@ -23,7 +23,7 @@ import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Cards;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Profile;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.utils.Format;
@@ -74,10 +74,10 @@ public class OpenCardActivity extends AppCompatActivity {
         edtName = findViewById(R.id.edtName);
         edtAddress = findViewById(R.id.edtAddress);
         edtName.setFilters(new InputFilter[]{new InputFilter.AllCaps(), new InputFilter.LengthFilter(21)});
-        edtName.setText(Ui.norm(MockData.OWNER_NAME).toUpperCase(Ui.VI));
-        edtAddress.setText(Profile.ADDRESS);
+        edtName.setText(Ui.norm(AccountStore.ownerName()).toUpperCase(Ui.VI));
+        edtAddress.setText(Profile.address());
         ((TextView) findViewById(R.id.edtAccount)).setText(
-                MockData.ACCOUNT_NUMBER + " · " + Format.money(MockData.BALANCE) + " VND");
+                AccountStore.accountDisplay() + " · " + Format.money(AccountStore.balance()) + " VND");
 
         // Chỉ thẻ phi vật lý thì không cần địa chỉ nhận thẻ
         options.onChange(i -> {

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.provider.Settings;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -27,6 +28,15 @@ import com.google.android.material.textfield.TextInputLayout;
 
 import vn.edu.uit.bankingapp.MainActivity;
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.Profile;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.ApiClient;
+import vn.edu.uit.bankingapp.data.api.ApiError;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.data.api.TokenStore;
+import vn.edu.uit.bankingapp.ui.BalanceWatcher;
+import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.ui.qr.ScanQrActivity;
 import vn.edu.uit.bankingapp.ui.support.LanguageSheet;
 import vn.edu.uit.bankingapp.ui.support.Support;
@@ -35,13 +45,19 @@ import vn.edu.uit.bankingapp.utils.AppSettings;
 
 public class LoginActivity extends AppCompatActivity {
 
+    /** Mở từ ApiClient khi phiên đăng nhập hết hạn / bị thu hồi. */
+    public static final String EXTRA_EXPIRED = "expired";
+
     private TextInputLayout tilPhone, tilPassword;
     private TextInputEditText edtPhone, edtPassword;
+    private TextView tvName;
+    private View tvSwitchAccount;
+    private Button btnLogin;
 
     // Xin quyền camera cho đăng nhập khuôn mặt
     private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
-                if (granted) FaceLoginSheet.show(this, this::goMain);
+                if (granted) FaceLoginSheet.show(this, this::quickLogin);
                 else toast("Cần quyền camera để đăng nhập bằng khuôn mặt");
             });
 
@@ -72,8 +88,12 @@ public class LoginActivity extends AppCompatActivity {
         tilPassword = findViewById(R.id.tilPassword);
         edtPhone = findViewById(R.id.edtPhone);
         edtPassword = findViewById(R.id.edtPassword);
+        tvName = findViewById(R.id.tvName);
+        tvSwitchAccount = findViewById(R.id.tvSwitchAccount);
+        btnLogin = findViewById(R.id.btnLogin);
 
-        findViewById(R.id.btnLogin).setOnClickListener(v -> login());
+        btnLogin.setOnClickListener(v -> login());
+        showRemembered();
 
         findViewById(R.id.btnFingerprint).setOnClickListener(v -> loginFingerprint());
         findViewById(R.id.btnFaceId).setOnClickListener(v -> loginFace());
@@ -81,7 +101,7 @@ public class LoginActivity extends AppCompatActivity {
                 startActivity(new Intent(this, ForgotPasswordActivity.class)));
         findViewById(R.id.tvRegister).setOnClickListener(v ->
                 startActivity(new Intent(this, RegisterActivity.class)));
-        findViewById(R.id.tvSwitchAccount).setOnClickListener(v -> toast("Đổi tài khoản"));
+        tvSwitchAccount.setOnClickListener(v -> switchAccount());
         findViewById(R.id.linkQr).setOnClickListener(v ->
                 startActivity(new Intent(this, ScanQrActivity.class)));
         findViewById(R.id.linkHelp).setOnClickListener(v -> Support.showSheet(this));
@@ -90,10 +110,45 @@ public class LoginActivity extends AppCompatActivity {
         findViewById(R.id.linkLanguage).setOnClickListener(v -> LanguageSheet.show(this, tvLanguage::setText));
         findViewById(R.id.linkTerms).setOnClickListener(v ->
                 startActivity(new Intent(this, TermsActivity.class)));
+
+        if (getIntent().getBooleanExtra(EXTRA_EXPIRED, false) && savedInstanceState == null) {
+            new NoticeDialog(this, R.drawable.ic_lock, R.color.warning, R.color.warning_soft,
+                    "Phiên đăng nhập đã kết thúc",
+                    "Tài khoản vừa đăng nhập ở thiết bị khác, đổi mật khẩu hoặc phiên đã hết hạn. "
+                            + "Vui lòng đăng nhập lại.")
+                    .positive("Đã hiểu", false, null)
+                    .show();
+        }
+    }
+
+    /** Hiện "Xin chào, <tên>" và điền sẵn số điện thoại của người dùng gần nhất trên máy. */
+    private void showRemembered() {
+        String name = TokenStore.lastName();
+        String phone = TokenStore.lastPhone();
+        tvName.setText(name != null ? name : "Quý khách");
+        edtPhone.setText(phone != null ? Profile.formatPhone(phone) : "");
+        tvSwitchAccount.setVisibility(name != null ? View.VISIBLE : View.GONE);
+        if (phone != null) edtPassword.requestFocus();
+    }
+
+    private void switchAccount() {
+        new NoticeDialog(this, R.drawable.ic_users, R.color.primary, R.color.primary_soft,
+                "Đăng nhập tài khoản khác?",
+                "Máy sẽ quên tài khoản " + TokenStore.lastName() + ". Đăng nhập vân tay / khuôn mặt "
+                        + "cần bật lại sau khi đăng nhập tài khoản mới.")
+                .negative("Huỷ", null)
+                .positive("Đổi tài khoản", false, () -> {
+                    if (TokenStore.hasSession()) Api.fire(Api.get().logout("Bearer " + TokenStore.access()));
+                    TokenStore.forget();
+                    AccountStore.clear();
+                    showRemembered();
+                    edtPhone.requestFocus();
+                })
+                .show();
     }
 
     private void login() {
-        String phone = edtPhone.getText() == null ? "" : edtPhone.getText().toString().replace(" ", "");
+        String phone = edtPhone.getText() == null ? "" : edtPhone.getText().toString().replaceAll("\\D", "");
         String password = edtPassword.getText() == null ? "" : edtPassword.getText().toString();
 
         boolean ok = true;
@@ -103,22 +158,87 @@ public class LoginActivity extends AppCompatActivity {
         } else {
             tilPhone.setError(null);
         }
-        if (password.length() < 6) {
-            tilPassword.setError("Mật khẩu phải có ít nhất 6 ký tự");
+        if (password.isEmpty()) {
+            tilPassword.setError("Nhập mật khẩu");
             ok = false;
         } else {
             tilPassword.setError(null);
         }
         if (!ok) return;
 
-        // Đã đổi mật khẩu trên máy này thì phải nhập đúng mật khẩu mới
-        if (!AppSettings.checkPassword(this, password)) {
-            tilPassword.setError("Mật khẩu không đúng");
+        setLoading(true);
+        Api.call(this, Api.get().login(new Dto.LoginReq(phone, password, ApiClient.deviceName())), session -> {
+            setLoading(false);
+            onLoggedIn(session);
+        }, e -> {
+            setLoading(false);
+            showLoginError(e);
+        });
+    }
+
+    private void setLoading(boolean loading) {
+        btnLogin.setEnabled(!loading);
+        btnLogin.setText(loading ? "Đang đăng nhập…" : "Đăng nhập");
+    }
+
+    private void onLoggedIn(Dto.Session s) {
+        TokenStore.save(s.accessToken, s.refreshToken);
+        TokenStore.remember(s.user.phone, s.user.fullName);
+        AccountStore.save(s.user, s.account);
+        BalanceWatcher.reset(this);
+        goMain();
+    }
+
+    private void showLoginError(ApiError e) {
+        if (e.is("WRONG_CREDENTIALS")) {
+            tilPassword.setError(e.message);
+        } else if (e.is("LOGIN_LOCKED") || e.is("ACCOUNT_LOCKED")) {
+            new NoticeDialog(this, R.drawable.ic_lock, R.color.danger, R.color.danger_soft,
+                    "Tạm khoá đăng nhập", e.message)
+                    .negative("Đóng", null)
+                    .positive("Quên mật khẩu", false,
+                            () -> startActivity(new Intent(this, ForgotPasswordActivity.class)))
+                    .show();
+        } else {
+            toast(e.message);
+        }
+    }
+
+    /**
+     * Đăng nhập nhanh sau khi xác thực vân tay / khuôn mặt:
+     * dùng refresh token của lần đăng nhập bằng mật khẩu trước đó trên máy này.
+     */
+    private void quickLogin() {
+        String refresh = TokenStore.refresh();
+        if (refresh == null) {
+            needPassword();
             return;
         }
+        setLoading(true);
+        Api.call(this, Api.get().refresh(new Dto.RefreshReq(refresh)), s -> {
+            TokenStore.save(s.accessToken, s.refreshToken);
+            AccountStore.refresh(this, () -> {
+                setLoading(false);
+                goMain();
+            });
+        }, e -> {
+            setLoading(false);
+            if (e.isNetwork()) {
+                toast(e.message);
+            } else {
+                TokenStore.clear();
+                needPassword();
+            }
+        });
+    }
 
-        // Tạm thời chưa gọi API: đúng định dạng thì vào màn chính
-        goMain();
+    private void needPassword() {
+        new NoticeDialog(this, R.drawable.ic_lock, R.color.warning, R.color.warning_soft,
+                "Cần đăng nhập bằng mật khẩu",
+                "Phiên đăng nhập trên máy này đã kết thúc. Đăng nhập bằng mật khẩu một lần "
+                        + "để dùng lại vân tay / khuôn mặt.")
+                .positive("Đã hiểu", false, () -> edtPassword.requestFocus())
+                .show();
     }
 
     private void goMain() {
@@ -130,6 +250,10 @@ public class LoginActivity extends AppCompatActivity {
     private void loginFingerprint() {
         if (!AppSettings.get(this, AppSettings.KEY_FINGERPRINT, true)) {
             showDisabled("vân tay");
+            return;
+        }
+        if (!TokenStore.hasSession()) {
+            needPassword();
             return;
         }
 
@@ -154,7 +278,7 @@ public class LoginActivity extends AppCompatActivity {
                 new BiometricPrompt.AuthenticationCallback() {
                     @Override
                     public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-                        goMain();
+                        quickLogin();
                     }
 
                     @Override
@@ -166,7 +290,7 @@ public class LoginActivity extends AppCompatActivity {
                     }
                 });
         prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Đăng nhập Banking App")
+                .setTitle("Đăng nhập " + (TokenStore.lastName() == null ? "Banking App" : TokenStore.lastName()))
                 .setSubtitle("Chạm vào cảm biến vân tay")
                 .setNegativeButtonText("Dùng mật khẩu")
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
@@ -179,9 +303,13 @@ public class LoginActivity extends AppCompatActivity {
             showDisabled("khuôn mặt");
             return;
         }
+        if (!TokenStore.hasSession()) {
+            needPassword();
+            return;
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                 == PackageManager.PERMISSION_GRANTED) {
-            FaceLoginSheet.show(this, this::goMain);
+            FaceLoginSheet.show(this, this::quickLogin);
         } else {
             cameraPermission.launch(Manifest.permission.CAMERA);
         }

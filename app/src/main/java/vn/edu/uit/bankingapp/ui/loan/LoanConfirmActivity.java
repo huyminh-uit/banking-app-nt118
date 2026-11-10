@@ -20,7 +20,7 @@ import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Loans;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Profile;
 import vn.edu.uit.bankingapp.data.model.LoanRequest;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
@@ -79,7 +79,7 @@ public class LoanConfirmActivity extends AppCompatActivity {
             Ui.addRow(getLayoutInflater(), box, "Cách trả", req.equalPayment ? "Trả đều hằng tháng" : "Dư nợ giảm dần");
             Ui.addRow(getLayoutInflater(), box, "Ngày trả hằng tháng", "Ngày " + Loans.PAY_DAY);
         }
-        Ui.addRow(getLayoutInflater(), box, "Giải ngân vào", MockData.ACCOUNT_NUMBER);
+        Ui.addRow(getLayoutInflater(), box, "Giải ngân vào", AccountStore.accountDisplay());
         divider(box);
         Ui.addRow(getLayoutInflater(), box, "Tổng lãi dự kiến", Format.money(interest) + " VND");
         Ui.addRow(getLayoutInflater(), box, "Tổng phải trả", Format.money(total) + " VND")
@@ -102,7 +102,7 @@ public class LoanConfirmActivity extends AppCompatActivity {
         MaterialButton btn = findViewById(R.id.btnNext);
         btn.setEnabled(false);
         agree.setOnCheckedChangeListener((b, on) -> btn.setEnabled(on));
-        btn.setOnClickListener(v -> otp.launch(OtpActivity.intentContract(this, Profile.phone(this))));
+        btn.setOnClickListener(v -> otp.launch(OtpActivity.intentContract(this)));
     }
 
     private void divider(LinearLayout parent) {
@@ -126,7 +126,7 @@ public class LoanConfirmActivity extends AppCompatActivity {
         s.row("Mã hồ sơ", code)
                 .row("Số tiền vay", Format.money(req.amount) + " VND")
                 .row("Thời gian gửi", now)
-                .row("Giải ngân vào", MockData.ACCOUNT_NUMBER);
+                .row("Giải ngân vào", AccountStore.accountDisplay());
         s.step("Đã nhận hồ sơ & ký hợp đồng", now, Timeline.DONE)
                 .step("Đang thẩm định", "Dự kiến 1–2 ngày làm việc", Timeline.DOING)
                 .step("Phê duyệt", "Thông báo kết quả qua app", Timeline.TODO)

@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.ImageViewCompat;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Ui;
 
@@ -27,7 +28,7 @@ public class EkycStatusActivity extends AppCompatActivity {
         Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.topBar), findViewById(R.id.bottomBar));
         Ui.topBar(this, "Trạng thái xác thực");
 
-        boolean done = "done".equals(AppSettings.getEkycStatus(this));
+        boolean done = AccountStore.isVerified();
         String sentAt = AppSettings.getString(this, KEY_SENT_AT, "Hôm nay");
 
         if (done) {
@@ -43,12 +44,13 @@ public class EkycStatusActivity extends AppCompatActivity {
         badge.setTextColor(Ui.color(this, done ? R.color.success : R.color.warning));
         badge.setBackgroundTintList(Ui.tint(this, done ? R.color.success_soft : R.color.warning_soft));
         ((TextView) findViewById(R.id.tvDesc)).setText(done
-                ? "Tài khoản của bạn đã được mở khoá hạn mức chuyển tiền đầy đủ."
+                ? "Hạn mức chuyển tiền đã được nâng lên 200.000.000 VND/ngày."
                 : "Bạn vẫn dùng app bình thường. Trong lúc chờ, hạn mức chuyển tiền tối đa 5.000.000 VND/ngày.");
 
         LinearLayout timeline = findViewById(R.id.timeline);
         addStep(timeline, 2, "Đã gửi hồ sơ", sentAt);
-        addStep(timeline, done ? 2 : 1, "Ngân hàng đang kiểm tra", "Thường trong 24 giờ");
+        addStep(timeline, done ? 2 : 1, done ? "Ngân hàng đã kiểm tra" : "Ngân hàng đang kiểm tra",
+                done ? "Thông tin khớp với hồ sơ mở tài khoản" : "Thường trong 24 giờ");
         addStep(timeline, done ? 2 : 0, "Hoàn tất xác thực", "Mở khoá hạn mức đầy đủ");
 
         findViewById(R.id.btnDone).setOnClickListener(v -> finish());

@@ -29,8 +29,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Profile;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.ui.auth.OtpActivity;
 import vn.edu.uit.bankingapp.utils.Ui;
 
@@ -58,11 +60,14 @@ public class ProfileInfoActivity extends AppCompatActivity {
     private final ActivityResultLauncher<Intent> otp = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() != RESULT_OK || pendingValue == null) return;
-                if (pendingIsEmail) Profile.setEmail(this, pendingValue);
-                else Profile.setPhone(this, pendingValue);
-                toast(pendingIsEmail ? "Đã cập nhật email" : "Đã cập nhật số điện thoại");
+                Dto.VerifyTokenReq body = new Dto.VerifyTokenReq(OtpActivity.token(result.getData()));
+                boolean email = pendingIsEmail;
+                Api.call(this, email ? Api.get().changeEmail(body) : Api.get().changePhone(body), p -> {
+                    AccountStore.save(p);
+                    toast(email ? "Đã cập nhật email" : "Đã cập nhật số điện thoại");
+                    renderRows();
+                }, Api.toast(this));
                 pendingValue = null;
-                renderRows();
             });
 
     @Override
@@ -86,6 +91,10 @@ public class ProfileInfoActivity extends AppCompatActivity {
 
         showAvatar();
         renderRows();
+        Api.call(this, Api.get().me(), p -> {
+            AccountStore.save(p);
+            renderRows();
+        }, Api.toast(this));
     }
 
     @Override
@@ -95,13 +104,18 @@ public class ProfileInfoActivity extends AppCompatActivity {
         out.putString("pendingValue", pendingValue);
     }
 
+    private String or(String v) {
+        return v == null || v.isEmpty() ? "Chưa xác thực CCCD" : v;
+    }
+
     private void renderRows() {
+        Dto.Profile p = AccountStore.profile();
         rows.removeAllViews();
-        Ui.addRow(getLayoutInflater(), rows, "Họ và tên", MockData.OWNER_NAME);
-        Ui.addRow(getLayoutInflater(), rows, "Ngày sinh", Profile.DOB);
-        Ui.addRow(getLayoutInflater(), rows, "Giới tính", Profile.GENDER);
-        Ui.addRow(getLayoutInflater(), rows, "Số CCCD", Profile.CCCD_MASKED);
-        Ui.addRow(getLayoutInflater(), rows, "Ngày cấp", Profile.CCCD_ISSUED);
+        Ui.addRow(getLayoutInflater(), rows, "Họ và tên", AccountStore.ownerName());
+        Ui.addRow(getLayoutInflater(), rows, "Ngày sinh", or(p == null ? null : p.dob));
+        Ui.addRow(getLayoutInflater(), rows, "Giới tính", or(p == null ? null : p.gender));
+        Ui.addRow(getLayoutInflater(), rows, "Số CCCD", or(p == null ? null : p.idNumberMasked));
+        Ui.addRow(getLayoutInflater(), rows, "Ngày cấp", or(p == null ? null : p.idIssued));
 
         View line = new View(this);
         line.setBackgroundColor(Ui.color(this, R.color.divider));
@@ -109,9 +123,9 @@ public class ProfileInfoActivity extends AppCompatActivity {
         lp.setMargins(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         rows.addView(line, lp);
 
-        Ui.addRow(getLayoutInflater(), rows, "Số điện thoại", Profile.phone(this).replace(' ', ' '));
-        Ui.addRow(getLayoutInflater(), rows, "Email", Profile.email(this));
-        Ui.addRow(getLayoutInflater(), rows, "Địa chỉ", Profile.ADDRESS);
+        Ui.addRow(getLayoutInflater(), rows, "Số điện thoại", AccountStore.phoneDisplay());
+        Ui.addRow(getLayoutInflater(), rows, "Email", AccountStore.email());
+        Ui.addRow(getLayoutInflater(), rows, "Địa chỉ", or(p == null ? null : p.address));
     }
 
     // ---------------- Ảnh đại diện ----------------
@@ -198,7 +212,8 @@ public class ProfileInfoActivity extends AppCompatActivity {
 
         AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(isEmail ? "Cập nhật email" : "Cập nhật số điện thoại")
-                .setMessage("Mã OTP sẽ được gửi tới " + (isEmail ? "email" : "số điện thoại") + " mới để xác thực.")
+                .setMessage(isEmail ? "Mã OTP sẽ được gửi tới email mới để xác thực."
+                        : "Mã OTP sẽ được gửi tới email " + AccountStore.email() + " để xác nhận đổi số.")
                 .setView(view)
                 .setNegativeButton("Huỷ", null)
                 .setPositiveButton("Gửi mã OTP", null)
@@ -213,7 +228,7 @@ public class ProfileInfoActivity extends AppCompatActivity {
                     til.setError("Email không hợp lệ");
                     return;
                 }
-                if (raw.equalsIgnoreCase(Profile.email(this))) {
+                if (raw.equalsIgnoreCase(AccountStore.email())) {
                     til.setError("Email này đang được sử dụng");
                     return;
                 }
@@ -224,8 +239,8 @@ public class ProfileInfoActivity extends AppCompatActivity {
                     til.setError("Số điện thoại phải có 10 số, bắt đầu bằng 0");
                     return;
                 }
-                value = Profile.formatPhone(d);
-                if (value.equals(Profile.phone(this))) {
+                value = d;
+                if (value.equals(AccountStore.phone())) {
                     til.setError("Số điện thoại này đang được sử dụng");
                     return;
                 }
@@ -233,7 +248,7 @@ public class ProfileInfoActivity extends AppCompatActivity {
             dialog.dismiss();
             pendingIsEmail = isEmail;
             pendingValue = value;
-            otp.launch(OtpActivity.intent(this, value));
+            otp.launch(isEmail ? OtpActivity.changeEmail(this, value) : OtpActivity.changePhone(this, value));
         });
     }
 

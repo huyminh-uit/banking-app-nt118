@@ -5,7 +5,7 @@ import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
 
-/** Danh sách ngân hàng nhận (dữ liệu mẫu, sau này lấy từ backend / Napas). */
+/** Ngân hàng nhận chuyển nhanh 24/7 (mã trùng bảng banks ở backend; màu dùng cho ô logo chữ). */
 public final class Banks {
 
     public static class Bank {

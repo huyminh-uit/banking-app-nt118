@@ -1,6 +1,9 @@
 package vn.edu.uit.bankingapp.ui.payment;
 
+import android.content.Intent;
+import android.database.Cursor;
 import android.os.Bundle;
+import android.provider.ContactsContract;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -8,8 +11,11 @@ import android.widget.EditText;
 import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -18,20 +24,21 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-
-import java.text.SimpleDateFormat;
-import java.util.Date;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.Profile;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
+import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Ui;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.utils.Format;
 
 public class TopUpActivity extends AppCompatActivity {
@@ -39,11 +46,25 @@ public class TopUpActivity extends AppCompatActivity {
     private static final long[] AMOUNTS = {10_000, 20_000, 50_000, 100_000, 200_000, 500_000};
     private static final double DISCOUNT = 0.02; // chiết khấu 2%
 
-    private static final String PHONE_ME = "0901 234 567";
-    private static final String PHONE_DUY = "0987 654 321";
-    private static final String PHONE_NHI = "0912 345 678";
 
     private final List<MaterialCardView> amountCards = new ArrayList<>();
+    private final List<String> recentPhones = new ArrayList<>();   // 2 số hay nạp gần đây (chip 2, 3)
+
+    // Chọn số từ danh bạ điện thoại (không cần xin quyền đọc danh bạ)
+    private final ActivityResultLauncher<Intent> pickPhone = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), r -> {
+                if (r.getResultCode() != RESULT_OK || r.getData() == null || r.getData().getData() == null) return;
+                try (Cursor c = getContentResolver().query(r.getData().getData(),
+                        new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        String d = c.getString(0).replaceAll("\\D", "");
+                        if (d.startsWith("84") && d.length() == 11) d = "0" + d.substring(2);
+                        setPhone(Profile.formatPhone(d));
+                    }
+                } catch (Exception e) {
+                    Toast.makeText(this, "Không đọc được số điện thoại này", Toast.LENGTH_SHORT).show();
+                }
+            });
     private int selected = 3; // mặc định 100.000
 
     private EditText edtPhone;
@@ -77,11 +98,25 @@ public class TopUpActivity extends AppCompatActivity {
         chipContacts = findViewById(R.id.chipContacts);
         btnTopUp = findViewById(R.id.btnTopUp);
 
-        // Chip điền nhanh số
-        findViewById(R.id.chipMe).setOnClickListener(v -> setPhone(PHONE_ME));
-        findViewById(R.id.chipDuy).setOnClickListener(v -> setPhone(PHONE_DUY));
-        findViewById(R.id.chipNhi).setOnClickListener(v -> setPhone(PHONE_NHI));
-        findViewById(R.id.btnContacts).setOnClickListener(v -> pickContact());
+        // Chip điền nhanh số: số của mình + 2 số hay nạp gần đây
+        findViewById(R.id.chipMe).setOnClickListener(v -> setPhone(AccountStore.phoneDisplay()));
+        findViewById(R.id.chipDuy).setVisibility(View.GONE);
+        findViewById(R.id.chipNhi).setVisibility(View.GONE);
+        findViewById(R.id.btnContacts).setOnClickListener(v -> pickPhone.launch(
+                new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)));
+        Api.call(this, Api.get().recentTopups(), list -> {
+            int[] ids = {R.id.chipDuy, R.id.chipNhi};
+            for (Dto.RecentPhone r : list) {
+                if (r.phone.equals(AccountStore.phone()) || recentPhones.size() >= ids.length) continue;
+                Chip chip = findViewById(ids[recentPhones.size()]);
+                String phone = Profile.formatPhone(r.phone);
+                chip.setText(phone);
+                chip.setVisibility(View.VISIBLE);
+                chip.setOnClickListener(v -> setPhone(phone));
+                recentPhones.add(r.phone);
+            }
+            onPhoneChanged();
+        }, e -> { });
 
         edtPhone.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -113,7 +148,7 @@ public class TopUpActivity extends AppCompatActivity {
         btnTopUp.setOnClickListener(v -> confirm());
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 
-        setPhone(PHONE_ME);
+        setPhone(AccountStore.phoneDisplay());
         selectAmount(selected);
     }
 
@@ -134,10 +169,10 @@ public class TopUpActivity extends AppCompatActivity {
         tvCarrier.setVisibility(carrier == null ? View.GONE : View.VISIBLE);
         if (carrier != null) tvCarrier.setText(carrier);
 
-        // Gõ trúng số của ai thì sáng chip người đó
-        if (d.equals(PHONE_ME.replace(" ", ""))) chipContacts.check(R.id.chipMe);
-        else if (d.equals(PHONE_DUY.replace(" ", ""))) chipContacts.check(R.id.chipDuy);
-        else if (d.equals(PHONE_NHI.replace(" ", ""))) chipContacts.check(R.id.chipNhi);
+        // Gõ trúng số nào thì sáng chip của số đó
+        if (d.equals(AccountStore.phone())) chipContacts.check(R.id.chipMe);
+        else if (recentPhones.size() > 0 && d.equals(recentPhones.get(0))) chipContacts.check(R.id.chipDuy);
+        else if (recentPhones.size() > 1 && d.equals(recentPhones.get(1))) chipContacts.check(R.id.chipNhi);
         else chipContacts.clearCheck();
 
         btnTopUp.setEnabled(d.length() == 10 && carrier != null);
@@ -152,15 +187,6 @@ public class TopUpActivity extends AppCompatActivity {
         if ("088 091 094 081 082 083 084 085".contains(p)) return "VinaPhone";
         if ("092 052 056 058".contains(p)) return "Vietnamobile";
         return null;
-    }
-
-    private void pickContact() {
-        String[] names = {"Tôi · " + PHONE_ME, "Bảo Duy · " + PHONE_DUY, "Hoàng Nhi · " + PHONE_NHI};
-        String[] phones = {PHONE_ME, PHONE_DUY, PHONE_NHI};
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Chọn từ danh bạ")
-                .setItems(names, (d, which) -> setPhone(phones[which]))
-                .show();
     }
 
     // ===== Mệnh giá =====
@@ -185,7 +211,7 @@ public class TopUpActivity extends AppCompatActivity {
 
         long value = AMOUNTS[index];
         summaryRows.removeAllViews();
-        addRow("Từ tài khoản", MockData.ACCOUNT_NUMBER);
+        addRow("Từ tài khoản", AccountStore.accountDisplay());
         addRow("Mệnh giá", Format.money(value) + " VND");
         addRow("Chiết khấu 2%", "−" + Format.money(value - priceOf(value)) + " VND")
                 .setTextColor(color(R.color.success));
@@ -212,27 +238,54 @@ public class TopUpActivity extends AppCompatActivity {
                 .setMessage("Số điện thoại: " + phone + " (" + carrierOf(digits()) + ")"
                         + "\nMệnh giá: " + Format.money(value) + " VND"
                         + "\nThanh toán: " + Format.money(priceOf(value)) + " VND"
-                        + "\nTừ tài khoản: " + MockData.ACCOUNT_NUMBER)
+                        + "\nTừ tài khoản: " + AccountStore.accountDisplay())
                 .setNegativeButton("Huỷ", null)
-                .setPositiveButton("Nạp tiền", (d, w) -> showSuccess(phone, value))
+                .setPositiveButton("Nạp tiền", (d, w) -> askPin(digits(), value))
                 .show();
     }
 
-    private void showSuccess(String phone, long value) {
-        long now = System.currentTimeMillis();
-        String txCode = String.format(Locale.US, "TU26%03d %04d", now % 1000, (now / 1000) % 10000);
+    private void askPin(String phone, long value) {
+        PinSheet.show(this, "Nạp " + Format.money(value) + " VND cho " + Profile.formatPhone(phone), new PinSheet.Listener() {
+            @Override
+            public void onSuccess(String pinToken) {
+                btnTopUp.setEnabled(false);
+                Api.call(TopUpActivity.this, Api.get().topup(new Dto.TopupReq(phone, value, pinToken)), r -> {
+                    btnTopUp.setEnabled(true);
+                    AccountStore.setBalance(r.balance);
+                    showSuccess(r);
+                }, e -> {
+                    btnTopUp.setEnabled(true);
+                    new MaterialAlertDialogBuilder(TopUpActivity.this)
+                            .setTitle("Nạp tiền không thành công")
+                            .setMessage(e.message)
+                            .setPositiveButton("Đã hiểu", null)
+                            .show();
+                });
+            }
+
+            @Override
+            public void onLocked(String message) {
+                Toast.makeText(TopUpActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void showSuccess(Dto.TopupRes r) {
+        String phone = Profile.formatPhone(r.phone);
+        String txCode = r.transaction.code;
 
         // Màn 34: nạp tiền thành công
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.title = "Nạp tiền thành công";
-        s.amount = priceOf(value);
-        s.desc = new SimpleDateFormat("HH:mm · EEEE, dd/MM/yyyy", Ui.VI).format(new Date());
+        s.amount = r.price;
+        s.desc = r.transaction.fullTime();
         s.row("Số điện thoại", phone)
-                .row("Nhà mạng", String.valueOf(carrierOf(digits())))
-                .row("Mệnh giá", Format.money(value) + " VND")
-                .row("Chiết khấu 2%", "−" + Format.money(value - priceOf(value)) + " VND")
+                .row("Nhà mạng", r.carrier)
+                .row("Mệnh giá", Format.money(r.faceValue) + " VND")
+                .row("Chiết khấu 2%", "−" + Format.money(r.discount) + " VND")
+                .row("Số dư còn lại", Format.money(r.balance) + " VND")
                 .row("Mã giao dịch", txCode);
-        s.shareText = "Đã nạp " + Format.money(value) + " VND vào số " + phone + ". Mã giao dịch: " + txCode;
+        s.shareText = "Đã nạp " + Format.money(r.faceValue) + " VND vào số " + phone + ". Mã giao dịch: " + txCode;
         s.secondaryText = "Nạp tiếp";
         s.secondaryAction = ResultActivity.ACTION_BACK;
         ResultActivity.open(this, s);

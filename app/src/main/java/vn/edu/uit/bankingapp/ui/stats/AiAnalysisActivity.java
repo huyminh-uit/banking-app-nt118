@@ -1,5 +1,14 @@
 package vn.edu.uit.bankingapp.ui.stats;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.speech.RecognizerIntent;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+
+import java.util.ArrayList;
+
 import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -29,16 +38,23 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import java.util.Locale;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.utils.Format;
 
 public class AiAnalysisActivity extends AppCompatActivity {
 
     private static final Locale VI = Locale.forLanguageTag("vi-VN");
-    private static final long SPENT = 1_845_000;
-    private static final long BUDGET = 2_500_000;
-    private static final int TODAY = 15, DAYS_IN_MONTH = 31;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+
+    // Hỏi bằng giọng nói: dùng bộ nhận dạng giọng nói tiếng Việt của Android
+    private final ActivityResultLauncher<Intent> voice = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), r -> {
+                if (r.getResultCode() != RESULT_OK || r.getData() == null) return;
+                ArrayList<String> texts = r.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (texts != null && !texts.isEmpty()) send(texts.get(0));
+            });
     private NestedScrollView scroll;
     private LinearLayout chatList;
     private EditText edtAsk;
@@ -66,24 +82,10 @@ public class AiAnalysisActivity extends AppCompatActivity {
         chatList = findViewById(R.id.chatList);
         edtAsk = findViewById(R.id.edtAsk);
 
-        // ----- Thẻ ngân sách -----
-        int percent = Math.round(SPENT * 100f / BUDGET);
-        ((TextView) findViewById(R.id.tvPeriod)).setText("Tháng 10/2026 · cập nhật " + TODAY + "/10");
-        ((TextView) findViewById(R.id.tvSpent)).setText(
-                "Đã chi " + Format.money(SPENT) + " / ngân sách " + Format.money(BUDGET) + " VND");
-        ((TextView) findViewById(R.id.tvBudgetNote)).setText(
-                percent + "% ngân sách · còn " + (DAYS_IN_MONTH - TODAY) + " ngày");
-        LinearProgressIndicator progress = findViewById(R.id.progressBudget);
-        progress.setProgressCompat(percent, true);
-
-        // ----- Nhận xét chính -----
-        LinearLayout insights = findViewById(R.id.insights);
-        addInsight(insights, R.drawable.ic_trend, R.color.warning, R.color.warning_soft,
-                "Ăn uống tăng 18%", "Chủ yếu là trà sữa và đồ ăn giao tận nơi (9 giao dịch).");
-        addInsight(insights, R.drawable.ic_check, R.color.success, R.color.success_soft,
-                "Hoá đơn ổn định", "Tiền điện 412.000 VND, gần bằng tháng trước.");
-        addInsight(insights, R.drawable.ic_savings, R.color.teal, R.color.teal_soft,
-                "Gợi ý tiết kiệm", "Chuyển 500.000 VND vào sổ tiết kiệm 3 tháng (4,5%/năm).");
+        // ----- Thẻ ngân sách + nhận xét: tính từ giao dịch thật ở backend -----
+        ((TextView) findViewById(R.id.tvPeriod)).setText("Đang phân tích…");
+        Api.call(this, Api.get().insights(), this::showInsights, e ->
+                ((TextView) findViewById(R.id.tvPeriod)).setText(e.message));
 
         // ----- Hỏi AI -----
         Chip q1 = findViewById(R.id.chipQ1);
@@ -100,9 +102,47 @@ public class AiAnalysisActivity extends AppCompatActivity {
             return false;
         });
 
-        findViewById(R.id.btnMic).setOnClickListener(v ->
-                Toast.makeText(this, "Hỏi bằng giọng nói: đang làm", Toast.LENGTH_SHORT).show());
+        findViewById(R.id.btnMic).setOnClickListener(v -> {
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Hỏi về chi tiêu của bạn");
+            try {
+                voice.launch(i);
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "Máy chưa cài dịch vụ nhận dạng giọng nói của Google", Toast.LENGTH_LONG).show();
+            }
+        });
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+    }
+
+    private void showInsights(Dto.Insights d) {
+        ((TextView) findViewById(R.id.tvPeriod)).setText("Tháng " + d.month + "/" + d.year + " · cập nhật " + d.today + "/" + d.month);
+        LinearProgressIndicator progress = findViewById(R.id.progressBudget);
+        if (d.budget > 0) {
+            int percent = Math.round(d.spent * 100f / d.budget);
+            ((TextView) findViewById(R.id.tvSpent)).setText(
+                    "Đã chi " + Format.money(d.spent) + " / ngân sách " + Format.money(d.budget) + " VND");
+            ((TextView) findViewById(R.id.tvBudgetNote)).setText(
+                    percent + "% ngân sách · còn " + d.daysLeft + " ngày");
+            progress.setProgressCompat(Math.min(100, percent), true);
+        } else {
+            ((TextView) findViewById(R.id.tvSpent)).setText("Đã chi " + Format.money(d.spent) + " VND");
+            ((TextView) findViewById(R.id.tvBudgetNote)).setText("Ngân sách sẽ được gợi ý khi có dữ liệu các tháng trước");
+            progress.setProgressCompat(0, true);
+        }
+
+        LinearLayout insights = findViewById(R.id.insights);
+        insights.removeAllViews();
+        for (Dto.Insight i : d.items) {
+            if ("check".equals(i.kind)) {
+                addInsight(insights, R.drawable.ic_check, R.color.success, R.color.success_soft, i.title, i.desc);
+            } else if ("savings".equals(i.kind)) {
+                addInsight(insights, R.drawable.ic_savings, R.color.teal, R.color.teal_soft, i.title, i.desc);
+            } else {
+                addInsight(insights, R.drawable.ic_trend, R.color.warning, R.color.warning_soft, i.title, i.desc);
+            }
+        }
     }
 
     private void addInsight(LinearLayout parent, int icon, int color, int soft, String title, String desc) {
@@ -125,27 +165,13 @@ public class AiAnalysisActivity extends AppCompatActivity {
         TextView answer = addBubble("AI đang trả lời…", false);
         scrollToBottom();
 
-        // Giả lập thời gian chờ. Sau này thay bằng gọi API backend (Gemini)
-        handler.postDelayed(() -> {
-            answer.setText(mockAnswer(q));
+        Api.call(this, Api.get().ask(new Dto.Question(q)), a -> {
+            answer.setText(a.answer);
             scrollToBottom();
-        }, 900);
-    }
-
-    /** Câu trả lời mẫu theo từ khoá. Sẽ thay bằng Gemini. */
-    private String mockAnswer(String q) {
-        String s = q.toLowerCase(VI);
-        if (s.contains("tháng sau") || s.contains("bao nhiêu"))
-            return "6 tháng gần đây bạn chi trung bình khoảng 2,1 triệu/tháng. Tháng 11 nên đặt ngân sách "
-                    + "2.000.000 VND: ăn uống 700.000, hoá đơn 450.000, mua sắm 450.000, còn lại để dự phòng.";
-        if (s.contains("ăn uống") || s.contains("trà sữa") || s.contains("mẹo"))
-            return "Giảm trà sữa còn 2 ly/tuần (bớt khoảng 280.000 VND), tự nấu bữa trưa 3 ngày/tuần "
-                    + "và gom đơn giao đồ ăn để được miễn phí ship.";
-        if (s.contains("tiết kiệm") || s.contains("sổ"))
-            return "Tháng này bạn còn dư " + Format.money(BUDGET - SPENT) + " VND so với ngân sách. "
-                    + "Gửi 500.000 VND kỳ hạn 3 tháng (4,5%/năm) sẽ được lãi khoảng 5.600 VND.";
-        return "Tháng 10 bạn đã chi " + Format.money(SPENT) + " VND, nhiều nhất là Ăn uống (38%). "
-                + "Bạn thử hỏi cụ thể hơn, ví dụ: \"Tháng sau nên chi bao nhiêu?\"";
+        }, e -> {
+            answer.setText(e.message);
+            scrollToBottom();
+        });
     }
 
     private TextView addBubble(String text, boolean fromUser) {

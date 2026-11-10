@@ -26,12 +26,16 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.widget.ImageViewCompat;
 import androidx.fragment.app.Fragment;
 
+import java.time.LocalDate;
 import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.MockData;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
 import vn.edu.uit.bankingapp.data.model.Transaction;
+import vn.edu.uit.bankingapp.ui.BalanceWatcher;
 import vn.edu.uit.bankingapp.ui.SubScreenActivity;
 import vn.edu.uit.bankingapp.ui.account.AccountActivity;
 import vn.edu.uit.bankingapp.ui.notification.NotificationsActivity;
@@ -46,10 +50,14 @@ import vn.edu.uit.bankingapp.ui.payment.TopUpActivity;
 import vn.edu.uit.bankingapp.ui.stats.AiAnalysisActivity;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.Ui;
 
-public class HomeFragment extends Fragment {
+public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
 
     private boolean balanceHidden = false;
+    private TextView tvBalance, tvName, tvAvatar, tvAccountNo, tvInsight;
+    private LinearLayout listRecent;
+    private TextView tvEmpty;
 
     // ===== Dữ liệu 8 ô tiện ích: tên - icon - màu icon - màu nền =====
     private static final String[] ACTION_LABELS = {
@@ -96,19 +104,25 @@ public class HomeFragment extends Fragment {
                 : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối";
         ((TextView) view.findViewById(R.id.tvGreeting)).setText(greeting);
 
+        tvBalance = view.findViewById(R.id.tvBalance);
+        tvName = view.findViewById(R.id.tvName);
+        tvAvatar = view.findViewById(R.id.tvAvatar);
+        tvAccountNo = view.findViewById(R.id.tvAccountNo);
+        tvInsight = view.findViewById(R.id.tvInsight);
+        listRecent = view.findViewById(R.id.listRecent);
+
         // --- Ẩn / hiện số dư ---
-        TextView tvBalance = view.findViewById(R.id.tvBalance);
         ImageButton btnEye = view.findViewById(R.id.btnEye);
         btnEye.setOnClickListener(v -> {
             balanceHidden = !balanceHidden;
-            tvBalance.setText(balanceHidden ? "••••••••" : "12.450.000");
             btnEye.setImageResource(balanceHidden ? R.drawable.ic_eye_off : R.drawable.ic_eye);
+            showBalance();
         });
 
         // --- Sao chép số tài khoản ---
         view.findViewById(R.id.btnCopy).setOnClickListener(v -> {
             ClipboardManager cb = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
-            cb.setPrimaryClip(ClipData.newPlainText("Số tài khoản", "1029384756"));
+            cb.setPrimaryClip(ClipData.newPlainText("Số tài khoản", AccountStore.accountNo()));
             toast("Đã sao chép số tài khoản");
         });
 
@@ -147,12 +161,61 @@ public class HomeFragment extends Fragment {
             grid.addView(item);
         }
 
-        // --- Giao dịch gần đây (dữ liệu mẫu, sau này lấy từ API) ---
-        LinearLayout list = view.findViewById(R.id.listRecent);
-        List<Transaction> all = MockData.getTransactions();
-        for (int i = 0; i < 3 && i < all.size(); i++) addTransaction(inf, list, all.get(i));
+        if (AppSettings.isHideBalance(requireContext())) {
+            balanceHidden = true;
+            btnEye.setImageResource(R.drawable.ic_eye_off);
+        }
+        render();   // hiện ngay dữ liệu đã lưu, rồi tải mới ở onResume
+    }
 
-        if (AppSettings.isHideBalance(requireContext())) btnEye.performClick();
+    /** Vẽ lại tên, số tài khoản, số dư, giao dịch gần đây từ AccountStore. */
+    private void render() {
+        if (getView() == null) return;
+        tvName.setText(AccountStore.ownerName());
+        tvAvatar.setText(Ui.initials(AccountStore.ownerName()));
+        tvAccountNo.setText(AccountStore.accountDisplay());
+        showBalance();
+
+        listRecent.removeAllViews();
+        LayoutInflater inf = LayoutInflater.from(requireContext());
+        List<Transaction> all = AccountStore.recent();
+        for (int i = 0; i < 3 && i < all.size(); i++) addTransaction(inf, listRecent, all.get(i));
+        if (all.isEmpty()) {
+            if (tvEmpty == null) {
+                tvEmpty = new TextView(requireContext());
+                tvEmpty.setText("Chưa có giao dịch nào");
+                tvEmpty.setTextColor(color(R.color.text_secondary));
+                tvEmpty.setPadding(dp(16), dp(20), dp(16), dp(20));
+            }
+            listRecent.addView(tvEmpty);
+        }
+    }
+
+    private void showBalance() {
+        tvBalance.setText(balanceHidden ? "••••••••" : Format.money(AccountStore.balance()));
+    }
+
+    /** Dòng nhận xét trên thẻ AI: so chi tiêu tháng này với tháng trước. */
+    private void loadInsight() {
+        LocalDate now = LocalDate.now(Transaction.VN);
+        String month = String.format(Locale.US, "%d-%02d", now.getYear(), now.getMonthValue());
+        LocalDate prev = now.minusMonths(1);
+        String prevMonth = String.format(Locale.US, "%d-%02d", prev.getYear(), prev.getMonthValue());
+        Api.call(this, Api.get().summary(month), cur -> Api.call(this, Api.get().summary(prevMonth), old -> {
+            if (old.totalOut == 0 || cur.totalOut == 0) {
+                tvInsight.setText("Tháng này đã chi " + Format.money(cur.totalOut) + " VND");
+                return;
+            }
+            long pct = Math.round(Math.abs(cur.totalOut - old.totalOut) * 100.0 / old.totalOut);
+            tvInsight.setText(cur.totalOut <= old.totalOut
+                    ? "Tháng này bạn chi ít hơn " + pct + "%"
+                    : "Tháng này bạn chi nhiều hơn " + pct + "%");
+        }, e -> { }), e -> { });
+    }
+
+    @Override
+    public void onBalanceChanged() {
+        render();
     }
 
     private void onActionClick(String label) {
@@ -182,7 +245,7 @@ public class HomeFragment extends Fragment {
                 open(AllServicesActivity.class);
                 break;
             default:
-                toast(label + ": làm ở màn sau");
+                break;
         }
     }
 
@@ -197,15 +260,15 @@ public class HomeFragment extends Fragment {
     private void addTransaction(LayoutInflater inf, LinearLayout list, Transaction t) {
         View row = inf.inflate(R.layout.item_transaction, list, false);
         ImageView ic = row.findViewById(R.id.ivIcon);
-        ic.setImageResource(t.isIn ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
-        ImageViewCompat.setImageTintList(ic, ColorStateList.valueOf(color(t.isIn ? R.color.success : R.color.danger)));
+        ic.setImageResource(t.isIn() ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
+        ImageViewCompat.setImageTintList(ic, ColorStateList.valueOf(color(t.isIn() ? R.color.success : R.color.danger)));
         row.findViewById(R.id.iconBox).setBackgroundTintList(
-                ColorStateList.valueOf(color(t.isIn ? R.color.success_soft : R.color.danger_soft)));
-        ((TextView) row.findViewById(R.id.tvName)).setText(t.name);
-        ((TextView) row.findViewById(R.id.tvSub)).setText(t.note);
+                ColorStateList.valueOf(color(t.isIn() ? R.color.success_soft : R.color.danger_soft)));
+        ((TextView) row.findViewById(R.id.tvName)).setText(t.title());
+        ((TextView) row.findViewById(R.id.tvSub)).setText(t.subtitle());
         TextView tvAmount = row.findViewById(R.id.tvAmount);
-        tvAmount.setText(Format.signedMoney(t.amount, t.isIn));
-        tvAmount.setTextColor(color(t.isIn ? R.color.success : R.color.danger));
+        tvAmount.setText(Format.signedMoney(t.amount, t.isIn()));
+        tvAmount.setTextColor(color(t.isIn() ? R.color.success : R.color.danger));
         row.setOnClickListener(v -> TransactionDetailActivity.open(requireContext(), t));
         list.addView(row);
     }
@@ -215,12 +278,17 @@ public class HomeFragment extends Fragment {
     public void onResume() {
         super.onResume();
         setLightStatusBar(false);
+        BalanceWatcher.setListener(this);
+        // Quay lại Trang chủ (sau khi chuyển tiền, thanh toán...) thì lấy số dư mới nhất
+        AccountStore.refresh(this, this::render);
+        loadInsight();
     }
 
     @Override
     public void onPause() {
         super.onPause();
         setLightStatusBar(true);
+        BalanceWatcher.setListener(null);
     }
 
     private void setLightStatusBar(boolean light) {
