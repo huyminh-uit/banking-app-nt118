@@ -42,6 +42,8 @@ public final class ApiClient {
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .writeTimeout(20, TimeUnit.SECONDS)
+                // Giới hạn cả request (kể cả bước tra DNS) để không bao giờ treo mãi ở "Đang đăng nhập…"
+                .callTimeout(30, TimeUnit.SECONDS)
                 // Gắn access token vào mọi request
                 .addInterceptor(chain -> {
                     Request.Builder b = chain.request().newBuilder()
