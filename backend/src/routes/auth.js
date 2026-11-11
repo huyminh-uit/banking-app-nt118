@@ -16,7 +16,7 @@ const { wrap } = require('../middleware/error');
 const router = express.Router();
 
 // Chặn dò mật khẩu / spam OTP theo IP
-const strict = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false,
+const strict = rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: true, legacyHeaders: false,
     message: { error: { code: 'TOO_MANY_REQUESTS', message: 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút' } } });
 
 const MAX_LOGIN_FAILS = 5;

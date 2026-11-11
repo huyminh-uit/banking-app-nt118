@@ -2,7 +2,7 @@
   "info": {
     "name": "Banking App API - NT118",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "REST API của Banking App. Chạy \"Đăng nhập\" trước, token tự lưu vào biến collection. Các API trừ tiền cần gọi \"Xác thực PIN\" ngay trước để lấy pinToken (dùng 1 lần, hạn 5 phút)."
+    "description": "REST API của Banking App. Chạy \"Đăng nhập\" trước, token tự lưu vào biến collection. Folder \"0. Demo nhanh\" chạy được bằng Runner. Request gắn [Cần OTP email] phải nhập mã OTP nhận được vào biến otpCode; request [Đổi dữ liệu demo] sẽ đổi mật khẩu/PIN/đăng xuất của tài khoản demo nên đừng chạy cả collection bằng Runner. Các API trừ tiền cần gọi \"Xác thực PIN\" ngay trước để lấy pinToken (dùng 1 lần, hạn 5 phút)."
   },
   "auth": {
     "type": "bearer",
@@ -17,7 +17,7 @@
   "variable": [
     {
       "key": "baseUrl",
-      "value": "https://TEN-MIEN-CUA-VM/api/v1"
+      "value": "https://bankingapp-nt118.japanwest.cloudapp.azure.com/api/v1"
     },
     {
       "key": "phone",
@@ -77,6 +77,377 @@
     }
   ],
   "item": [
+    {
+      "name": "0. Demo nhanh (chạy Runner được, không cần OTP)",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đăng nhập",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{phone}}\",\n  \"password\": \"{{password}}\",\n  \"deviceName\": \"Postman\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (j.accessToken !== undefined) pm.collectionVariables.set('accessToken', j.accessToken);",
+                  "if (j.refreshToken !== undefined) pm.collectionVariables.set('refreshToken', j.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thông tin cá nhân",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Trang chủ (số dư, giao dịch gần đây)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/home",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "home"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tra tên người nhận (nội bộ)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/accounts/lookup?bankCode=BAPP&accountNo=5566778890",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "accounts",
+                "lookup"
+              ],
+              "query": [
+                {
+                  "key": "bankCode",
+                  "value": "BAPP"
+                },
+                {
+                  "key": "accountNo",
+                  "value": "5566778890"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Xác thực PIN → pinToken",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/pin/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "pin",
+                "verify"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pin\": \"{{pin}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (j.pinToken !== undefined) pm.collectionVariables.set('pinToken', j.pinToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chuyển tiền 50.000đ cho Duy",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transfers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transfers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bankCode\": \"BAPP\",\n  \"accountNo\": \"5566778890\",\n  \"amount\": 50000,\n  \"note\": \"test postman\",\n  \"pinToken\": \"{{pinToken}}\",\n  \"faceVerified\": false,\n  \"idempotencyKey\": \"{{$guid}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (j.transaction && j.transaction.id !== undefined) pm.collectionVariables.set('txId', j.transaction && j.transaction.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chi tiết giao dịch vừa chuyển",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions/{{txId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions",
+                "{{txId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lịch sử giao dịch",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions?limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thông báo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
     {
       "name": "Health check",
       "request": {
@@ -202,7 +573,7 @@
           ]
         },
         {
-          "name": "Gửi OTP mở tài khoản",
+          "name": "[Cần OTP email] Gửi OTP mở tài khoản",
           "request": {
             "method": "POST",
             "header": [
@@ -245,7 +616,7 @@
           ]
         },
         {
-          "name": "Xác thực OTP",
+          "name": "[Cần OTP email] Xác thực OTP",
           "request": {
             "method": "POST",
             "header": [
@@ -288,7 +659,7 @@
           ]
         },
         {
-          "name": "Mở tài khoản",
+          "name": "[Cần OTP email] Mở tài khoản",
           "request": {
             "method": "POST",
             "header": [
@@ -331,7 +702,7 @@
           ]
         },
         {
-          "name": "Gửi OTP quên mật khẩu",
+          "name": "[Cần OTP email] Gửi OTP quên mật khẩu",
           "request": {
             "method": "POST",
             "header": [
@@ -373,7 +744,7 @@
           ]
         },
         {
-          "name": "Đặt lại mật khẩu",
+          "name": "[Cần OTP email] Đặt lại mật khẩu",
           "request": {
             "method": "POST",
             "header": [
@@ -414,7 +785,7 @@
           ]
         },
         {
-          "name": "Đăng xuất",
+          "name": "[Đổi dữ liệu demo] Đăng xuất",
           "request": {
             "method": "POST",
             "header": [
@@ -523,7 +894,7 @@
           ]
         },
         {
-          "name": "Đổi email",
+          "name": "[Đổi dữ liệu demo] Đổi email",
           "request": {
             "method": "PUT",
             "header": [
@@ -599,7 +970,7 @@
           ]
         },
         {
-          "name": "Đổi số điện thoại",
+          "name": "[Đổi dữ liệu demo] Đổi số điện thoại",
           "request": {
             "method": "PUT",
             "header": [
@@ -713,7 +1084,7 @@
           ]
         },
         {
-          "name": "Đổi mật khẩu",
+          "name": "[Đổi dữ liệu demo] Đổi mật khẩu",
           "request": {
             "method": "PUT",
             "header": [
@@ -790,7 +1161,7 @@
           ]
         },
         {
-          "name": "Đổi mã PIN",
+          "name": "[Đổi dữ liệu demo] Đổi mã PIN",
           "request": {
             "method": "PUT",
             "header": [
