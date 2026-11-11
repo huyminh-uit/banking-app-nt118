@@ -72,6 +72,11 @@ public final class BalanceWatcher {
         listener = l;
     }
 
+    /** Chỉ gỡ nếu đúng màn đó đang nghe (Trang chủ và Lịch sử đổi tab qua lại không gỡ nhầm của nhau). */
+    public static void clearListener(Listener l) {
+        if (listener == l) listener = null;
+    }
+
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }

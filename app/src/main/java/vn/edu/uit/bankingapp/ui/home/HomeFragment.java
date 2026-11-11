@@ -288,7 +288,7 @@ public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
     public void onPause() {
         super.onPause();
         setLightStatusBar(true);
-        BalanceWatcher.setListener(null);
+        BalanceWatcher.clearListener(this);
     }
 
     private void setLightStatusBar(boolean light) {

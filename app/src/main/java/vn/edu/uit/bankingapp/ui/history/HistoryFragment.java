@@ -40,13 +40,14 @@ import java.util.TimeZone;
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.api.Api;
 import vn.edu.uit.bankingapp.data.model.Transaction;
+import vn.edu.uit.bankingapp.ui.BalanceWatcher;
 import vn.edu.uit.bankingapp.ui.SubScreenActivity;
 import vn.edu.uit.bankingapp.utils.Categories;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /** Màn 28 (lịch sử giao dịch) + màn 29 (bộ lọc). */
-public class HistoryFragment extends Fragment {
+public class HistoryFragment extends Fragment implements BalanceWatcher.Listener {
 
     private static final int TYPE_ALL = 0, TYPE_IN = 1, TYPE_OUT = 2;
     private static final int P_NONE = -1, P_7 = 0, P_30 = 1, P_MONTH = 2, P_CUSTOM = 3;
@@ -142,7 +143,20 @@ public class HistoryFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
+        BalanceWatcher.setListener(this);
         reload();
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        BalanceWatcher.clearListener(this);
+    }
+
+    /** Đang mở tab Lịch sử mà có tiền vào/ra thì tải lại ngay, không cần thoát ra vào lại. */
+    @Override
+    public void onBalanceChanged() {
+        if (isResumed()) reload();
     }
 
     private void reload() {
