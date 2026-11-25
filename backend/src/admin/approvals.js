@@ -1,0 +1,164 @@
+/**
+ * Duyệt 2 lớp (người lập – người duyệt): các thao tác có rủi ro không được 1 người tự làm trọn.
+ * Người lập gửi yêu cầu → nằm ở hàng chờ → người duyệt (khác người lập, đủ cấp) chấp thuận thì hệ thống mới thực hiện.
+ */
+const crypto = require('crypto');
+const db = require('../db');
+const params = require('./params');
+const rbac = require('./rbac');
+const audit = require('./audit');
+const notify = require('../services/notify');
+const ledger = require('../services/ledger');
+const cards = require('../routes/cards');
+const loans = require('../routes/loans');
+const { money, txCode } = require('../utils/format');
+const { bad, forbidden, notFound, conflict } = require('../utils/errors');
+
+const TYPES = {
+    loan_decision: 'Quyết định hồ sơ vay',
+    credit_decision: 'Quyết định hồ sơ thẻ tín dụng',
+    customer_unlock: 'Mở khoá tài khoản khách hàng',
+    refund: 'Hoàn tiền tra soát',
+    broadcast: 'Gửi thông báo hàng loạt',
+    param_change: 'Thay đổi tham số hệ thống'
+};
+
+/** Cấp duyệt theo giá trị: vượt hạn mức của Kiểm soát viên thì phải lên Giám đốc chi nhánh. */
+async function levelFor(amount) {
+    return amount > await params.get('approval.supervisor_limit') ? 'director' : 'supervisor';
+}
+
+function canDecide(staff, a) {
+    if (a.status !== 'pending' || String(a.maker_id) === String(staff.id) || !rbac.has(staff, 'approvals.decide')) return false;
+    return a.level === 'director' ? staff.role === 'director' : true;
+}
+
+function toJson(a, staff) {
+    return {
+        id: a.id, code: a.code, type: a.type, typeName: TYPES[a.type] || a.type, status: a.status, level: a.level,
+        levelName: rbac.ROLES[a.level], makerId: a.maker_id, makerName: a.maker_name, makerRole: rbac.ROLES[a.maker_role] || a.maker_role,
+        checkerName: a.checker_name, userId: a.user_id, customerName: a.customer_name, refType: a.ref_type, refId: a.ref_id,
+        amount: a.amount, summary: a.summary, payload: a.payload, makerNote: a.maker_note, checkerNote: a.checker_note,
+        createdAt: a.created_at, decidedAt: a.decided_at, canDecide: staff ? canDecide(staff, a) : false,
+        mine: staff ? String(a.maker_id) === String(staff.id) : false
+    };
+}
+
+const SELECT = `SELECT a.*, m.full_name AS maker_name, m.role AS maker_role, k.full_name AS checker_name, u.full_name AS customer_name
+    FROM approvals a JOIN staff m ON m.id = a.maker_id LEFT JOIN staff k ON k.id = a.checker_id LEFT JOIN users u ON u.id = a.user_id`;
+
+/** Lập yêu cầu chờ duyệt. */
+async function create(req, { type, userId = null, refType = null, refId = null, amount = 0, summary, payload = {}, note = null, level = null }) {
+    const vn = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(2, 10).replace(/-/g, '');
+    const code = `PD${vn}-${crypto.randomInt(1000, 9999)}`;
+    let row;
+    try {
+        row = (await db.query(
+            `INSERT INTO approvals (code, type, level, maker_id, user_id, ref_type, ref_id, amount, summary, payload, maker_note)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+            [code, type, level || await levelFor(amount), req.staff.id, userId, refType, refId, amount, summary.slice(0, 300), payload,
+                note ? String(note).slice(0, 500) : null])).rows[0];
+    } catch (e) {
+        if (e.code === '23505') throw conflict('ALREADY_PENDING', 'Hồ sơ này đang có một yêu cầu chờ phê duyệt');
+        throw e;
+    }
+    await audit.write({ staff: req.staff, ip: req.ip }, 'REQUEST_' + type.toUpperCase(), 'approval:' + code, summary, { after: payload });
+    return row;
+}
+
+// ---------- Việc hệ thống thực hiện khi yêu cầu được chấp thuận ----------
+const EXEC = {
+    async loan_decision(c, a, checker) {
+        if (a.payload.decision === 'approve') {
+            const l = await loans.disburse(c, a.ref_id, checker);
+            return `Đã giải ngân ${money(l.amount)} VND cho khoản vay ${l.code}`;
+        }
+        const l = (await c.query(`UPDATE loans SET status = 'rejected', reason = $2, reviewed_by = $3, reviewed_at = now()
+            WHERE id = $1 AND status = 'pending' RETURNING *`, [a.ref_id, a.payload.reason, checker.id])).rows[0];
+        if (!l) throw bad('NOT_PENDING', 'Hồ sơ vay không còn ở trạng thái chờ duyệt');
+        await notify.add(c, l.user_id, { type: 'system', icon: 'alert', title: 'Hồ sơ vay chưa được duyệt', body: `Hồ sơ ${l.code}: ${a.payload.reason}` });
+        return `Đã từ chối hồ sơ vay ${l.code}`;
+    },
+
+    async credit_decision(c, a, checker) {
+        const app = (await c.query('SELECT * FROM credit_applications WHERE id = $1 FOR UPDATE', [a.ref_id])).rows[0];
+        if (!app) throw notFound('Không tìm thấy hồ sơ thẻ');
+        if (app.status !== 'pending') throw bad('NOT_PENDING', 'Hồ sơ thẻ đã được xử lý');
+        if (a.payload.decision === 'approve') {
+            const limit = Number(a.payload.limit);
+            const card = await cards.issue(c, app.user_id, 'platinum', { physical: true, creditLimit: limit });
+            await c.query(`UPDATE credit_applications SET status = 'approved', approved_limit = $2, card_id = $3, reviewed_by = $4, reviewed_at = now()
+                WHERE id = $1`, [app.id, limit, card.id, checker.id]);
+            await notify.add(c, app.user_id, { type: 'system', icon: 'gift', title: 'Thẻ tín dụng đã được phê duyệt',
+                body: `Thẻ Visa Platinum ${cards.masked(card.number)} hạn mức ${money(limit)} VND đã sẵn sàng trong mục Thẻ.` });
+            return `Đã phát hành thẻ tín dụng hạn mức ${money(limit)} VND (hồ sơ ${app.code})`;
+        }
+        await c.query(`UPDATE credit_applications SET status = 'rejected', reason = $2, reviewed_by = $3, reviewed_at = now() WHERE id = $1`,
+            [app.id, a.payload.reason, checker.id]);
+        await notify.add(c, app.user_id, { type: 'system', icon: 'alert', title: 'Hồ sơ thẻ tín dụng chưa được duyệt', body: `Hồ sơ ${app.code}: ${a.payload.reason}` });
+        return `Đã từ chối hồ sơ thẻ ${app.code}`;
+    },
+
+    async customer_unlock(c, a) {
+        const r = await c.query(`UPDATE users SET status = 'active', lock_reason = NULL, login_failed = 0, login_locked_until = NULL,
+            pin_failed = 0, pin_locked_until = NULL, updated_at = now() WHERE id = $1 AND status = 'locked' RETURNING id`, [a.user_id]);
+        if (!r.rows.length) throw bad('NOT_LOCKED', 'Tài khoản không ở trạng thái khoá');
+        await notify.add(c, a.user_id, { type: 'system', icon: 'shield', title: 'Tài khoản đã được mở khoá',
+            body: 'Tài khoản của bạn đã hoạt động trở lại. Nếu cần hỗ trợ, vui lòng gọi 1900 1234.' });
+        return 'Đã mở khoá tài khoản khách hàng';
+    },
+
+    async refund(c, a, checker) {
+        const cs = (await c.query('SELECT * FROM cases WHERE id = $1 FOR UPDATE', [a.ref_id])).rows[0];
+        if (!cs) throw notFound('Không tìm thấy phiếu tra soát');
+        if (cs.refund_amount > 0) throw bad('ALREADY_REFUNDED', 'Phiếu tra soát này đã được hoàn tiền');
+        const acc = await ledger.lock(c, (await c.query('SELECT id FROM accounts WHERE user_id = $1', [cs.user_id])).rows[0].id);
+        const tx = await ledger.post(c, acc, {
+            code: txCode('RF'), direction: 'in', amount: a.amount, type: 'refund', channel: 'system',
+            counterpartyName: 'BANKING APP - HOAN TIEN', note: `Hoan tien tra soat ${cs.code}`, category: 'Thu nhập'
+        });
+        await notify.balanceChange(c, cs.user_id, tx);
+        await c.query(`UPDATE cases SET refund_amount = $2, updated_at = now() WHERE id = $1`, [cs.id, a.amount]);
+        await c.query(`INSERT INTO case_events (case_id, actor, staff_id, staff_name, body) VALUES ($1, 'system', $2, $3, $4)`,
+            [cs.id, checker.id, checker.full_name, `Ngân hàng đã hoàn ${money(a.amount)} VND vào tài khoản (mã giao dịch ${tx.code}).`]);
+        return `Đã hoàn ${money(a.amount)} VND cho phiếu ${cs.code}`;
+    },
+
+    async broadcast(c, a) {
+        const p = a.payload;
+        const r = await c.query(`INSERT INTO notifications (user_id, type, title, body, icon)
+            SELECT id, $1, $2, $3, $4 FROM users WHERE status = 'active'`, [p.type, p.title, p.body, p.type === 'promo' ? 'gift' : 'info']);
+        return `Đã gửi thông báo tới ${r.rowCount} khách hàng`;
+    },
+
+    async param_change(c, a, checker) {
+        await params.set(c, a.payload.key, a.payload.value, checker.id);
+        return `Đã đổi tham số ${a.payload.key}: ${a.payload.old} → ${a.payload.value}`;
+    }
+};
+
+/** Người duyệt quyết định. Chấp thuận thì việc được thực hiện ngay trong cùng 1 transaction. */
+async function decide(req, id, approve, note) {
+    const checker = req.staff;
+    const cleanNote = note ? String(note).trim().slice(0, 500) : null;
+    if (!approve && !cleanNote) throw bad('REASON_REQUIRED', 'Nhập lý do không chấp thuận để người lập biết cần sửa gì');
+    const out = await db.tx(async (c) => {
+        const a = (await c.query('SELECT * FROM approvals WHERE id = $1 FOR UPDATE', [id])).rows[0];
+        if (!a) throw notFound('Không tìm thấy yêu cầu');
+        if (a.status !== 'pending') throw bad('NOT_PENDING', 'Yêu cầu này đã được xử lý');
+        if (String(a.maker_id) === String(checker.id)) throw forbidden('FOUR_EYES', 'Không được tự duyệt yêu cầu do chính mình lập');
+        if (!rbac.has(checker, 'approvals.decide')) throw forbidden('NO_PERMISSION', 'Chức danh của bạn không có quyền phê duyệt');
+        if (a.level === 'director' && checker.role !== 'director') {
+            throw forbidden('ABOVE_LIMIT', 'Yêu cầu vượt hạn mức phê duyệt của Kiểm soát viên, cần Giám đốc chi nhánh duyệt');
+        }
+        const result = approve ? await EXEC[a.type](c, a, checker) : null;
+        const r = await c.query(`UPDATE approvals SET status = $2, checker_id = $3, checker_note = $4, decided_at = now() WHERE id = $1 RETURNING *`,
+            [id, approve ? 'approved' : 'rejected', checker.id, cleanNote]);
+        return { a: r.rows[0], result };
+    });
+    await audit.write({ staff: checker, ip: req.ip }, (approve ? 'APPROVE_' : 'DECLINE_') + out.a.type.toUpperCase(), 'approval:' + out.a.code,
+        approve ? out.result : cleanNote, { after: out.a.payload });
+    return out;
+}
+
+module.exports = { TYPES, SELECT, create, decide, toJson, canDecide, levelFor };

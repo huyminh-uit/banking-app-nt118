@@ -46,6 +46,7 @@ app.use('/api/v1/cards', require('./routes/cards').router);
 app.use('/api/v1/loans', require('./routes/loans').router);
 app.use('/api/v1/wallets', require('./routes/wallets').router);
 app.use('/api/v1/chat', require('./routes/chat').router);
+app.use('/api/v1/cases', require('./routes/cases').router);
 app.use('/api/v1/admin', require('./routes/admin').router);
 app.use('/api/v1/home', require('./routes/home').router);
 app.use('/api/v1/accounts', transfers.lookupRouter);

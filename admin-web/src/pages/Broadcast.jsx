@@ -10,7 +10,7 @@ export default function Broadcast() {
     const [error, setError] = useState(null);
     return (
         <div className="grid-2">
-            <Card title="Gửi thông báo tới khách hàng">
+            <Card title="Soạn thông báo gửi khách hàng">
                 <ErrorBox error={error} />
                 <label className="field">
                     <span>Loại thông báo</span>
@@ -27,7 +27,7 @@ export default function Broadcast() {
                     <span>Nội dung ({body.length}/300)</span>
                     <textarea rows={4} value={body} maxLength={300} onChange={(e) => setBody(e.target.value)} />
                 </label>
-                <Button kind="primary" disabled={!title.trim() || !body.trim()} onClick={() => { setError(null); setConfirm(true); }}>Gửi cho tất cả khách hàng</Button>
+                <Button kind="primary" disabled={!title.trim() || !body.trim()} onClick={() => { setError(null); setConfirm(true); }}>Trình phê duyệt nội dung</Button>
             </Card>
             <Card title="Xem trước trên điện thoại">
                 <div className="phone-preview">
@@ -39,11 +39,12 @@ export default function Broadcast() {
                 </div>
                 <p className="muted small">Thông báo xuất hiện trong mục Thông báo của app và được đẩy về điện thoại (nếu khách bật thông báo).</p>
             </Card>
-            {confirm && <Confirm title="Gửi thông báo" message="Thông báo sẽ gửi tới mọi khách hàng đang hoạt động và không thu hồi được. Tiếp tục?" confirmText="Gửi ngay"
+            {confirm && <Confirm title="Trình duyệt nội dung thông báo" confirmText="Trình phê duyệt"
+                message="Nội dung sẽ chuyển tới Kiểm soát viên. Chỉ khi được chấp thuận, thông báo mới gửi tới mọi khách hàng đang hoạt động (và không thu hồi được)."
                 onClose={() => setConfirm(false)} onConfirm={async () => {
                     try {
                         const r = await api('/notifications/broadcast', { method: 'POST', body: { title, body, type } });
-                        toast(`Đã gửi tới ${r.sent} khách hàng`);
+                        toast(`Đã trình ${r.approvalCode} · dự kiến gửi ${r.recipients} khách hàng`);
                         setTitle('');
                         setBody('');
                     } catch (e) {

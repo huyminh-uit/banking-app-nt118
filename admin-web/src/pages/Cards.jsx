@@ -1,38 +1,40 @@
 import React, { useState } from 'react';
 import { api } from '../api.js';
+import { can } from '../session.js';
 import { vnd, dateTime, ago, CARD, EKYC } from '../format.js';
-import { Card, Loading, ErrorBox, Empty, StatusBadge, Badge, Button, Tabs, Pager, ReasonModal, Confirm, Modal, toast, useLoad } from '../ui.jsx';
+import { Card, Loading, ErrorBox, Empty, StatusBadge, Badge, Button, Tabs, Pager, ReasonModal, FormModal, Note, toast, useLoad } from '../ui.jsx';
 import Icon from '../icons.jsx';
 
-function ApproveCredit({ app, onClose, onDone }) {
-    const [limit, setLimit] = useState(app.requestedLimit);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState(null);
-    const suggested = Math.min(100000000, Math.max(10000000, Math.floor((app.income * 2) / 10000000) * 10000000));
+function Appraise({ app, onClose, onDone }) {
+    const cap = Math.min(100000000, app.income * 5);
+    const suggested = Math.min(cap, Math.max(10000000, Math.floor((app.income * 2) / 10000000) * 10000000));
+    const [decision, setDecision] = useState('approve');
+    const [limit, setLimit] = useState(Math.min(app.requestedLimit, cap));
+    const [note, setNote] = useState('');
+    const [reason, setReason] = useState('');
     return (
-        <Modal title={'Duyệt thẻ tín dụng – ' + app.fullName} onClose={onClose} footer={<>
-            <Button onClick={onClose}>Huỷ</Button>
-            <Button kind="primary" disabled={busy} onClick={async () => {
-                setBusy(true);
-                try {
-                    await api(`/credit-applications/${app.id}/approve`, { method: 'POST', body: { limit } });
-                    onDone();
-                    onClose();
-                } catch (e) {
-                    setError(e);
-                    setBusy(false);
-                }
-            }}>{busy ? 'Đang xử lý…' : 'Duyệt & phát hành thẻ'}</Button>
-        </>}>
-            <ErrorBox error={error} />
-            <p>Thu nhập khai báo <b>{vnd(app.income)}</b>/tháng · khách đề nghị <b>{vnd(app.requestedLimit)}</b>. Gợi ý theo quy định (2 tháng thu nhập): <b>{vnd(suggested)}</b>.</p>
-            <label className="field">
-                <span>Hạn mức phê duyệt</span>
-                <select value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
-                    {[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((m) => <option key={m} value={m * 1000000}>{m} triệu</option>)}
-                </select>
-            </label>
-        </Modal>
+        <FormModal title={'Tờ trình thẻ tín dụng · ' + app.fullName} confirmText="Trình phê duyệt" onClose={onClose}
+            onSubmit={async () => {
+                const r = await api(`/credit-applications/${app.id}/appraise`, { method: 'POST', body: { decision, limit, note, reason } });
+                toast('Đã trình ' + r.approvalCode);
+                onDone();
+            }}>
+            <p>Thu nhập khai báo <b>{vnd(app.income)}</b>/tháng · khách đề nghị <b>{vnd(app.requestedLimit)}</b>. Gợi ý (2 tháng thu nhập): <b>{vnd(suggested)}</b>; tối đa 5 tháng thu nhập: {vnd(cap)}.</p>
+            <div className="choice">
+                <label className={decision === 'approve' ? 'on' : ''}><input type="radio" checked={decision === 'approve'} onChange={() => setDecision('approve')} /> Đề xuất cấp thẻ</label>
+                <label className={decision === 'reject' ? 'on' : ''}><input type="radio" checked={decision === 'reject'} onChange={() => setDecision('reject')} /> Đề xuất từ chối</label>
+            </div>
+            {decision === 'approve' ? (
+                <label className="field"><span>Hạn mức đề xuất</span>
+                    <select value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
+                        {[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].filter((m) => m * 1000000 <= cap).map((m) => <option key={m} value={m * 1000000}>{m} triệu</option>)}
+                    </select></label>
+            ) : (
+                <label className="field"><span>Lý do gửi cho khách hàng</span><textarea rows={2} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} /></label>
+            )}
+            <label className="field"><span>Nhận xét thẩm định (nội bộ, ít nhất 10 ký tự)</span>
+                <textarea rows={3} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label>
+        </FormModal>
     );
 }
 
@@ -42,11 +44,11 @@ function Applications({ counts, onChanged }) {
     const { data, error, loading, reload } = useLoad(() => api('/credit-applications?status=' + status), [status]);
     return (
         <Card title="Hồ sơ mở thẻ tín dụng">
-            <Tabs value={status} onChange={setStatus} items={[['pending', 'Chờ duyệt', counts.credit], ['approved', 'Đã duyệt'], ['rejected', 'Từ chối']]} />
+            <Tabs value={status} onChange={setStatus} items={[['pending', 'Chờ quyết định', counts.credit], ['approved', 'Đã cấp thẻ'], ['rejected', 'Từ chối']]} />
             <ErrorBox error={error} />
             {loading && !data ? <Loading /> : data && data.items.length === 0 ? <Empty>Không có hồ sơ</Empty> : data && (
                 <table className="table">
-                    <thead><tr><th>Mã</th><th>Khách hàng</th><th>eKYC</th><th className="num">Thu nhập</th><th className="num">Đề nghị</th><th className="num">Phê duyệt</th><th>Gửi lúc</th>{status === 'pending' && <th />}</tr></thead>
+                    <thead><tr><th>Mã</th><th>Khách hàng</th><th>Định danh</th><th className="num">Thu nhập</th><th className="num">Đề nghị</th><th className="num">Được cấp</th><th>Gửi lúc</th>{status === 'pending' && <th />}</tr></thead>
                     <tbody>{data.items.map((a) => (
                         <tr key={a.id}>
                             <td className="mono">{a.code}</td><td><a href={'#/customers/' + a.userId}><b>{a.fullName}</b></a><div className="muted small">{a.phone}{a.job ? ' · ' + a.job : ''}</div></td>
@@ -54,19 +56,14 @@ function Applications({ counts, onChanged }) {
                             <td className="num">{a.approvedLimit ? vnd(a.approvedLimit) : a.reason ? <span className="muted" title={a.reason}>Từ chối</span> : '—'}</td>
                             <td title={dateTime(a.createdAt)}>{ago(a.createdAt)}</td>
                             {status === 'pending' && <td className="actions">
-                                <Button small kind="danger" onClick={() => setDialog({ type: 'reject', app: a })}>Từ chối</Button>
-                                <Button small kind="primary" onClick={() => setDialog({ type: 'approve', app: a })}>Duyệt</Button>
+                                {a.approvalCode ? <Badge tone="amber">Chờ phê duyệt · {a.approvalCode}</Badge>
+                                    : can('credit.appraise') ? <Button small kind="primary" onClick={() => setDialog(a)}>Thẩm định</Button> : <Badge tone="blue">Chờ thẩm định</Badge>}
                             </td>}
                         </tr>
                     ))}</tbody>
                 </table>
             )}
-            {dialog && dialog.type === 'approve' && <ApproveCredit app={dialog.app} onClose={() => setDialog(null)} onDone={() => { toast('Đã duyệt, thẻ Platinum đã phát hành'); reload(); onChanged(); }} />}
-            {dialog && dialog.type === 'reject' && (
-                <ReasonModal title="Từ chối hồ sơ thẻ tín dụng" confirmText="Từ chối" onClose={() => setDialog(null)}
-                    presets={['Thu nhập chưa đủ điều kiện', 'Có nợ xấu trên hệ thống CIC', 'Thông tin chưa xác minh được']}
-                    onSubmit={async (reason) => { await api(`/credit-applications/${dialog.app.id}/reject`, { method: 'POST', body: { reason } }); toast('Đã từ chối hồ sơ'); reload(); }} />
-            )}
+            {dialog && <Appraise app={dialog} onClose={() => setDialog(null)} onDone={() => { reload(); onChanged(); }} />}
         </Card>
     );
 }
@@ -78,12 +75,13 @@ function AllCards({ version }) {
     const [dialog, setDialog] = useState(null);
     const { data, error, loading, reload } = useLoad(() => api(`/cards?page=${page}&q=${encodeURIComponent(query)}`), [page, query, version]);
     return (
-        <Card title="Thẻ đang phát hành" actions={
+        <Card title="Thẻ đang lưu hành" actions={
             <form className="search" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q); }}>
                 <Icon name="search" size={16} />
-                <input placeholder="Tên, SĐT, số thẻ…" value={q} onChange={(e) => setQ(e.target.value)} />
+                <input placeholder="Tên, SĐT đầy đủ, số thẻ…" value={q} onChange={(e) => setQ(e.target.value)} />
             </form>
         }>
+            <Note>Số thẻ luôn được che. Nhân viên không xem được số thẻ đầy đủ, mã CVV hay PIN của khách.</Note>
             <ErrorBox error={error} />
             {loading && !data ? <Loading /> : data && data.items.length === 0 ? <Empty /> : data && (
                 <>
@@ -96,8 +94,8 @@ function AllCards({ version }) {
                                 <td className="num">{k.credit ? vnd(k.creditLimit) : '—'}</td>
                                 <td><StatusBadge value={k.status} labels={CARD} />{k.lockedBy === 'bank' && <Badge tone="red">NH khoá</Badge>}</td>
                                 <td className="actions">
-                                    {k.status === 'active' && <Button small kind="danger" onClick={() => setDialog({ type: 'lock', card: k })}>Khoá</Button>}
-                                    {k.status === 'locked' && <Button small onClick={() => setDialog({ type: 'unlock', card: k })}>Mở khoá</Button>}
+                                    {k.status === 'active' && can('cards.lock') && <Button small kind="danger" onClick={() => setDialog({ type: 'lock', card: k })}>Khoá</Button>}
+                                    {k.status === 'locked' && can('cards.unlock') && <Button small onClick={() => setDialog({ type: 'unlock', card: k })}>Mở khoá</Button>}
                                 </td>
                             </tr>
                         ))}</tbody>
@@ -111,8 +109,9 @@ function AllCards({ version }) {
                     onSubmit={async (reason) => { await api(`/cards/${dialog.card.id}/lock`, { method: 'POST', body: { reason } }); toast('Đã khoá thẻ'); reload(); }} />
             )}
             {dialog && dialog.type === 'unlock' && (
-                <Confirm title="Mở khoá thẻ" message={`Mở khoá thẻ ${dialog.card.numberMasked} của ${dialog.card.fullName}?`} confirmText="Mở khoá" onClose={() => setDialog(null)}
-                    onConfirm={async () => { await api(`/cards/${dialog.card.id}/unlock`, { method: 'POST', body: {} }); toast('Đã mở khoá thẻ'); reload(); }} />
+                <ReasonModal title={'Mở khoá thẻ ' + dialog.card.numberMasked} confirmText="Mở khoá" danger={false} label="Căn cứ mở khoá" onClose={() => setDialog(null)}
+                    presets={['Đã xác minh với chủ thẻ qua tổng đài', 'Chủ thẻ đến quầy xác nhận giao dịch', 'Đã thanh toán dư nợ quá hạn']}
+                    onSubmit={async (reason) => { await api(`/cards/${dialog.card.id}/unlock`, { method: 'POST', body: { reason } }); toast('Đã mở khoá thẻ'); reload(); }} />
             )}
         </Card>
     );

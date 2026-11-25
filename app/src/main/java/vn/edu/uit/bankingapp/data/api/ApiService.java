@@ -261,6 +261,19 @@ public interface ApiService {
     @POST("wallets/{wallet}/withdraw")
     Call<Dto.TxResult> walletWithdraw(@Path("wallet") String wallet, @Body Dto.AmountPinReq body);
 
+    // ---------- Tra soát giao dịch ----------
+    @GET("cases")
+    Call<Dto.CaseList> cases();
+
+    @POST("cases")
+    Call<Dto.Case> createCase(@Body Dto.CaseReq body);
+
+    @GET("cases/{code}")
+    Call<Dto.Case> caseDetail(@Path("code") String code);
+
+    @POST("cases/{code}/reply")
+    Call<Dto.Ok> replyCase(@Path("code") String code, @Body Dto.ChatReq body);
+
     // ---------- Chat với nhân viên ----------
     @GET("chat/messages")
     Call<Dto.ChatPage> chatMessages(@Query("after") long after);

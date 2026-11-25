@@ -6,6 +6,8 @@ const pin = require('../services/pin');
 const notify = require('../services/notify');
 const ledger = require('../services/ledger');
 const calc = require('../services/loanCalc');
+const scoring = require('../services/scoring');
+const params = require('../admin/params');
 const { verify } = require('../utils/tokens');
 const { money, txCode } = require('../utils/format');
 const { bad, forbidden, notFound } = require('../utils/errors');
@@ -28,13 +30,16 @@ function todayVN() {
     return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-/** Tính các số liệu của khoản vay từ lịch trả nợ. */
+/** Tính các số liệu của khoản vay từ lịch trả nợ (kể cả số ngày quá hạn và lãi phạt của kỳ đang nợ). */
 function summary(l) {
     const rows = calc.schedule(l.amount, l.months, Number(l.rate), l.method, l.first_due ? dateOnly(l.first_due) : null);
     const remainingPrincipal = l.status === 'active' ? l.amount - l.paid_principal : 0;
     const next = l.status === 'active' && l.paid_periods < rows.length ? rows[l.paid_periods] : null;
-    const overdue = !!(next && next.dueDate && next.dueDate < todayVN());
-    return { rows, remainingPrincipal, next, overdue };
+    const overdueDays = next && next.dueDate ? Math.max(0, Math.round((Date.parse(todayVN()) - Date.parse(next.dueDate)) / 86400000)) : 0;
+    // Lãi phạt = gốc của kỳ quá hạn × lãi suất trong hạn × hệ số phạt × số ngày chậm / 365
+    const lateFee = overdueDays > 0
+        ? Math.round(next.principal * Number(l.rate) / 100 * params.peek('loan.late_factor') * overdueDays / 365) : 0;
+    return { rows, remainingPrincipal, next, overdue: overdueDays > 0, overdueDays, lateFee, debtGroup: scoring.debtGroup(overdueDays) };
 }
 
 function loanJson(l, withRows = false) {
@@ -44,6 +49,7 @@ function loanJson(l, withRows = false) {
         months: l.months, rate: Number(l.rate), method: l.method, purpose: l.purpose, status: l.status, reason: l.reason,
         firstDue: dateOnly(l.first_due), paidPeriods: l.paid_periods, paidPrincipal: l.paid_principal, paidInterest: l.paid_interest,
         remainingPrincipal: s.remainingPrincipal, autoDebit: l.auto_debit, next: s.next, overdue: s.overdue,
+        overdueDays: s.overdueDays, lateFee: s.lateFee, debtGroup: s.debtGroup, debtGroupName: l.status === 'active' ? scoring.GROUPS[s.debtGroup] : null,
         settleAmount: l.status === 'active' ? s.remainingPrincipal + Math.round(s.remainingPrincipal * PREPAY_FEE) : 0,
         createdAt: l.created_at, disbursedAt: l.disbursed_at, closedAt: l.closed_at, collateral: l.collateral
     };
@@ -73,6 +79,29 @@ router.get('/products', (req, res) => res.json({
 router.get('/:code', wrap(async (req, res) => {
     res.json(loanJson(await myLoan(req.user.id, req.params.code), true));
 }));
+
+/** Chấm điểm hồ sơ theo dữ liệu hiện có của khách (dùng lúc nộp hồ sơ và khi nhân viên mở hồ sơ cũ chưa có điểm). */
+async function scoreFor(u, l) {
+    const monthly = calc.schedule(l.amount, l.months, Number(l.rate), l.method, null)[0].total;
+    const others = (await db.query(`SELECT * FROM loans WHERE user_id = $1 AND status IN ('active', 'closed')`, [u.id])).rows;
+    let otherMonthly = 0, overdueNow = false, closedLoans = 0;
+    for (const o of others) {
+        if (o.status === 'closed') {
+            closedLoans++;
+            continue;
+        }
+        const s = summary(o);
+        if (s.next) otherMonthly += s.next.total;
+        if (s.overdue) overdueNow = true;
+    }
+    const money2 = (await db.query(`SELECT (SELECT COALESCE(SUM(balance), 0) FROM accounts WHERE user_id = $1)
+        + (SELECT COALESCE(SUM(amount), 0) FROM savings WHERE user_id = $1 AND status = 'open') AS liquid`, [u.id])).rows[0];
+    return scoring.score({
+        income: l.income || 0, monthlyPayment: monthly, otherMonthly, amount: l.amount, liquid: Number(money2.liquid),
+        accountAgeDays: Math.floor((Date.now() - new Date(u.created_at).getTime()) / 86400000),
+        closedLoans, overdueNow, collateral: l.collateral, idNumber: u.id_number
+    });
+}
 
 /**
  * POST /loans — nộp hồ sơ vay (ký hợp đồng điện tử bằng OTP email: verifyToken purpose "confirm").
@@ -123,12 +152,14 @@ router.post('/', wrap(async (req, res) => {
     const vn = new Date(Date.now() + 7 * 3600 * 1000);
     const code = `VAY-${String(vn.getUTCFullYear()).slice(2)}${String(vn.getUTCMonth() + 1).padStart(2, '0')}${String(vn.getUTCDate()).padStart(2, '0')}-${crypto.randomInt(1000, 9999)}`;
 
+    const income = Number(req.body.income) || null;
+    const score = await scoreFor(u, { amount, months, rate, method, income, collateral });
     const loan = await db.tx(async (c) => {
         const r = await c.query(
-            `INSERT INTO loans (code, user_id, product, amount, months, rate, method, purpose, income, income_source, collateral, business)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+            `INSERT INTO loans (code, user_id, product, amount, months, rate, method, purpose, income, income_source, collateral, business, score)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
             [code, u.id, productKey, amount, months, rate, method, v.str(req.body.purpose).slice(0, 200) || null,
-                Number(req.body.income) || null, v.str(req.body.job).slice(0, 60) || null, collateral, biz]);
+                income, v.str(req.body.job).slice(0, 60) || null, collateral, biz, score]);
         await notify.add(c, u.id, {
             type: 'system', icon: 'info', title: 'Đã nhận hồ sơ vay',
             body: `Hồ sơ ${code} (${money(amount)} VND, ${months} tháng) đang được thẩm định trong 1–2 ngày làm việc.`
@@ -143,20 +174,23 @@ async function payPeriod(c, l, { auto = false } = {}) {
     const s = summary(l);
     if (!s.next) throw bad('NOTHING_DUE', 'Khoản vay đã trả hết');
     const acc = await ledger.lock(c, (await c.query('SELECT id FROM accounts WHERE user_id = $1', [l.user_id])).rows[0].id);
-    if (acc.balance < s.next.total) {
-        throw bad('INSUFFICIENT_BALANCE', `Số dư không đủ để trả kỳ ${s.next.index} (${money(s.next.total)} VND)`, { balance: acc.balance });
+    const due = s.next.total + s.lateFee;
+    if (acc.balance < due) {
+        throw bad('INSUFFICIENT_BALANCE', `Số dư không đủ để trả kỳ ${s.next.index} (${money(due)} VND)`, { balance: acc.balance });
     }
     const tx = await ledger.post(c, acc, {
-        code: txCode('LN'), direction: 'out', amount: s.next.total, type: 'loan', channel: 'system',
-        counterpartyName: 'BANKING APP - KHOAN VAY', note: `${auto ? 'Tu dong trich no' : 'Tra no'} ky ${s.next.index} khoan vay ${l.code}`,
+        code: txCode('LN'), direction: 'out', amount: due, type: 'loan', channel: 'system',
+        counterpartyName: 'BANKING APP - KHOAN VAY',
+        note: `${auto ? 'Tu dong trich no' : 'Tra no'} ky ${s.next.index} khoan vay ${l.code}` + (s.lateFee ? ` (gom lai phat ${money(s.lateFee)})` : ''),
         category: 'Trả nợ'
     });
     await notify.balanceChange(c, l.user_id, tx);
     const done = l.paid_periods + 1 >= l.months;
     const r = await c.query(
         `UPDATE loans SET paid_periods = paid_periods + 1, paid_principal = paid_principal + $2, paid_interest = paid_interest + $3,
+            late_fee_paid = late_fee_paid + $5,
             status = CASE WHEN $4 THEN 'closed' ELSE status END, closed_at = CASE WHEN $4 THEN now() ELSE closed_at END
-         WHERE id = $1 RETURNING *`, [l.id, s.next.principal, s.next.interest, done]);
+         WHERE id = $1 RETURNING *`, [l.id, s.next.principal, s.next.interest, done, s.lateFee]);
     if (done) {
         await notify.add(c, l.user_id, { type: 'system', icon: 'shield', title: 'Đã tất toán khoản vay',
             body: `Khoản vay ${l.code} đã trả hết. Cảm ơn bạn đã sử dụng dịch vụ.` });
@@ -262,4 +296,36 @@ async function autoDebitDue() {
     return paid;
 }
 
-module.exports = { router, loanJson, disburse, autoDebitDue, summary };
+/** Nhắc nợ: trước hạn 3 ngày nhắc 1 lần, quá hạn thì mỗi tuần nhắc 1 lần (chạy định kỳ). */
+async function remindDue() {
+    const today = todayVN();
+    const rows = (await db.query(`SELECT * FROM loans WHERE status = 'active'`)).rows;
+    let sent = 0;
+    for (const l of rows) {
+        const s = summary(l);
+        if (!s.next) continue;
+        const daysLeft = Math.round((Date.parse(s.next.dueDate) - Date.parse(today)) / 86400000);
+        let key = null, title, body;
+        const due = s.next.dueDate.split('-').reverse().join('/');
+        if (s.overdueDays > 0) {
+            key = `${l.paid_periods}:late:${Math.floor(s.overdueDays / 7)}`;
+            title = 'Khoản vay đã quá hạn';
+            body = `Kỳ ${s.next.index} khoản vay ${l.code} quá hạn ${s.overdueDays} ngày. Số tiền cần trả ${money(s.next.total + s.lateFee)} VND`
+                + (s.lateFee ? ` (gồm lãi phạt ${money(s.lateFee)} VND)` : '') + '. Vui lòng thanh toán để tránh phát sinh thêm lãi phạt.';
+        } else if (daysLeft <= 3) {
+            key = `${l.paid_periods}:pre`;
+            title = 'Sắp đến hạn trả nợ';
+            body = `Kỳ ${s.next.index} khoản vay ${l.code} đến hạn ngày ${due}: ${money(s.next.total)} VND.`
+                + (l.auto_debit ? ' Hệ thống sẽ tự trích nợ, vui lòng để đủ số dư.' : '');
+        }
+        if (!key || l.reminded_for === key) continue;
+        await db.tx(async (c) => {
+            await c.query('UPDATE loans SET reminded_for = $2 WHERE id = $1', [l.id, key]);
+            await notify.add(c, l.user_id, { type: 'system', icon: s.overdueDays > 0 ? 'alert' : 'info', title, body });
+        });
+        sent++;
+    }
+    return sent;
+}
+
+module.exports = { router, scoreFor, remindDue, loanJson, disburse, autoDebitDue, summary };

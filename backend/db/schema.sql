@@ -354,3 +354,167 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at DESC);
+
+-- =====================================================================
+-- Hệ thống vận hành nội bộ (back-office): phân quyền, duyệt 2 lớp,
+-- bảo mật đăng nhập nhân viên, tra soát, giám sát giao dịch, tham số
+-- =====================================================================
+
+-- Chức danh: admin | cskh | credit | card | supervisor | director | compliance
+ALTER TABLE staff ALTER COLUMN role TYPE VARCHAR(12);
+UPDATE staff SET role = 'cskh' WHERE role = 'staff';
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS email                VARCHAR(100);
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS totp_secret          VARCHAR(200);            -- đã mã hoá AES-256-GCM
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS totp_enabled         BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS totp_last_step       BIGINT  NOT NULL DEFAULT 0;  -- chống dùng lại mã
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS password_changed_at  TIMESTAMPTZ;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS password_history     TEXT[]  NOT NULL DEFAULT '{}';
+
+-- Phiên làm việc của nhân viên (mỗi người 1 phiên, tự hết hạn khi không thao tác)
+CREATE TABLE IF NOT EXISTS staff_sessions (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    staff_id     BIGINT       NOT NULL REFERENCES staff(id),
+    ip           VARCHAR(45),
+    user_agent   VARCHAR(200),
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    last_seen_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    ended_at     TIMESTAMPTZ,
+    end_reason   VARCHAR(12)                          -- logout | idle | replaced | reset | disabled
+);
+CREATE INDEX IF NOT EXISTS idx_staff_sessions ON staff_sessions(staff_id) WHERE ended_at IS NULL;
+
+-- Lịch sử đăng nhập (cả lần thành công lẫn thất bại)
+CREATE TABLE IF NOT EXISTS staff_logins (
+    id         BIGSERIAL PRIMARY KEY,
+    staff_id   BIGINT,
+    username   VARCHAR(30),
+    result     VARCHAR(16)  NOT NULL,                 -- ok | wrong_password | wrong_totp | locked | inactive | unknown_user
+    ip         VARCHAR(45),
+    user_agent VARCHAR(200),
+    created_at TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_staff_logins_time ON staff_logins(created_at DESC);
+
+-- Nhật ký kiểm toán: chỉ ghi thêm, mỗi dòng mang mã băm của dòng trước (sửa/xoá 1 dòng là chuỗi băm gãy)
+ALTER TABLE audit_logs ALTER COLUMN target TYPE VARCHAR(80);
+ALTER TABLE audit_logs ALTER COLUMN detail TYPE VARCHAR(1000);
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS role      VARCHAR(12);
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS before    JSONB;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS after     JSONB;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS prev_hash CHAR(64);
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS hash      CHAR(64);
+
+CREATE OR REPLACE FUNCTION audit_logs_guard() RETURNS trigger AS $$
+BEGIN
+    -- Cho phép đúng 1 việc: niêm phong (gắn mã băm) các dòng cũ có từ trước khi bật chuỗi băm
+    IF TG_OP = 'UPDATE' AND OLD.hash IS NULL AND NEW.hash IS NOT NULL
+       AND NEW.id = OLD.id AND NEW.action = OLD.action AND NEW.created_at = OLD.created_at THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'audit_logs la nhat ky chi ghi them, khong duoc sua hoac xoa';
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_audit_logs_guard ON audit_logs;
+CREATE TRIGGER trg_audit_logs_guard BEFORE UPDATE OR DELETE ON audit_logs
+    FOR EACH ROW EXECUTE FUNCTION audit_logs_guard();
+
+-- Yêu cầu chờ phê duyệt (người lập – người duyệt)
+CREATE TABLE IF NOT EXISTS approvals (
+    id           BIGSERIAL PRIMARY KEY,
+    code         VARCHAR(20)  NOT NULL UNIQUE,
+    type         VARCHAR(20)  NOT NULL,               -- loan_decision | credit_decision | customer_unlock | refund | broadcast | param_change
+    status       VARCHAR(10)  NOT NULL DEFAULT 'pending', -- pending | approved | rejected | cancelled
+    level        VARCHAR(12)  NOT NULL,               -- cấp duyệt tối thiểu: supervisor | director
+    maker_id     BIGINT       NOT NULL REFERENCES staff(id),
+    checker_id   BIGINT       REFERENCES staff(id),
+    user_id      BIGINT,                              -- khách hàng liên quan (nếu có)
+    ref_type     VARCHAR(20),
+    ref_id       BIGINT,
+    amount       BIGINT       NOT NULL DEFAULT 0,
+    summary      VARCHAR(300) NOT NULL,
+    payload      JSONB        NOT NULL DEFAULT '{}',
+    maker_note   VARCHAR(500),
+    checker_note VARCHAR(500),
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    decided_at   TIMESTAMPTZ,
+    CONSTRAINT approvals_four_eyes CHECK (checker_id IS NULL OR checker_id <> maker_id)
+);
+CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_approvals_pending ON approvals(type, ref_type, ref_id) WHERE status = 'pending' AND ref_id IS NOT NULL;
+
+-- Tra soát / khiếu nại giao dịch
+CREATE TABLE IF NOT EXISTS cases (
+    id            BIGSERIAL PRIMARY KEY,
+    code          VARCHAR(20)   NOT NULL UNIQUE,
+    user_id       BIGINT        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tx_id         BIGINT,
+    category      VARCHAR(20)   NOT NULL,             -- wrong_recipient | not_received | double_charge | unauthorized | other
+    description   VARCHAR(1000) NOT NULL,
+    status        VARCHAR(12)   NOT NULL DEFAULT 'open', -- open | processing | resolved | rejected
+    assignee_id   BIGINT        REFERENCES staff(id),
+    resolution    VARCHAR(1000),
+    refund_amount BIGINT        NOT NULL DEFAULT 0,
+    due_at        TIMESTAMPTZ   NOT NULL,
+    created_at    TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    resolved_at   TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_cases_user ON cases(user_id, id DESC);
+CREATE TABLE IF NOT EXISTS case_events (
+    id         BIGSERIAL PRIMARY KEY,
+    case_id    BIGINT        NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    actor      VARCHAR(8)    NOT NULL,                -- customer | staff | system
+    staff_id   BIGINT,
+    staff_name VARCHAR(100),
+    internal   BOOLEAN       NOT NULL DEFAULT false,  -- ghi chú nội bộ: khách không thấy
+    body       VARCHAR(1000) NOT NULL,
+    created_at TIMESTAMPTZ   NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_case_events ON case_events(case_id, id);
+
+-- Cảnh báo giao dịch đáng ngờ (bộ quy tắc chạy nền)
+CREATE TABLE IF NOT EXISTS alerts (
+    id           BIGSERIAL PRIMARY KEY,
+    rule         VARCHAR(20)  NOT NULL,               -- large_tx | velocity | structuring | new_account
+    severity     VARCHAR(6)   NOT NULL,               -- high | medium | low
+    user_id      BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tx_id        BIGINT,
+    detail       VARCHAR(500) NOT NULL,
+    status       VARCHAR(10)  NOT NULL DEFAULT 'open', -- open | cleared | confirmed
+    handled_by   BIGINT       REFERENCES staff(id),
+    handled_note VARCHAR(500),
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    handled_at   TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_alerts_rule_tx ON alerts(rule, tx_id);
+CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status, id DESC);
+
+-- Ghi chú nội bộ về khách hàng
+CREATE TABLE IF NOT EXISTS customer_notes (
+    id         BIGSERIAL PRIMARY KEY,
+    user_id    BIGINT        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    staff_id   BIGINT        NOT NULL REFERENCES staff(id),
+    staff_name VARCHAR(100)  NOT NULL,
+    body       VARCHAR(1000) NOT NULL,
+    created_at TIMESTAMPTZ   NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_customer_notes ON customer_notes(user_id, id DESC);
+
+-- Tham số hệ thống (đổi giá trị phải qua phê duyệt) và trạng thái của các việc chạy nền
+CREATE TABLE IF NOT EXISTS params (
+    key        VARCHAR(40) PRIMARY KEY,
+    value      NUMERIC     NOT NULL,
+    updated_by BIGINT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS system_state (
+    key   VARCHAR(40) PRIMARY KEY,
+    value BIGINT      NOT NULL DEFAULT 0
+);
+
+-- Tín dụng: điểm thẩm định lúc nộp hồ sơ, lãi phạt quá hạn đã thu, mốc đã nhắc nợ
+ALTER TABLE loans ADD COLUMN IF NOT EXISTS score        JSONB;
+ALTER TABLE loans ADD COLUMN IF NOT EXISTS late_fee_paid BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE loans ADD COLUMN IF NOT EXISTS reminded_for VARCHAR(30);

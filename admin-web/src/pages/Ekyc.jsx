@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, imageUrl } from '../api.js';
 import { go } from '../route.js';
 import { dateTime, date, ago, EKYC } from '../format.js';
-import { Card, Loading, ErrorBox, Empty, Rows, StatusBadge, Badge, Button, Tabs, ReasonModal, Confirm, Modal, toast, useLoad } from '../ui.jsx';
+import { Card, Loading, ErrorBox, Empty, Rows, StatusBadge, Badge, Button, Tabs, ReasonModal, Confirm, Modal, Note, toast, useLoad } from '../ui.jsx';
 
 function Photo({ id, kind, label }) {
     const [src, setSrc] = useState(null);
@@ -34,6 +34,8 @@ function Detail({ id }) {
                 <Button kind="danger" onClick={() => setDialog('reject')}>Từ chối</Button>
                 <Button kind="primary" onClick={() => setDialog('approve')}>Duyệt hồ sơ</Button>
             </>}>
+                {e.duplicateOf && <Note tone="warn">Số CCCD này đã gắn với khách hàng khác: <a href={'#/customers/' + e.duplicateOf.id}>{e.duplicateOf.fullName}</a>. Có dấu hiệu mạo danh, không thể duyệt.</Note>}
+                {e.attempts > 1 && <Note>Khách đã gửi hồ sơ {e.attempts} lần.</Note>}
                 <div className="photos">
                     <Photo id={e.id} kind="front" label="Mặt trước CCCD" />
                     <Photo id={e.id} kind="back" label="Mặt sau CCCD" />

@@ -6,7 +6,8 @@ export function Badge({ tone = 'gray', children }) {
 
 const TONE = {
     pending: 'amber', active: 'green', verified: 'green', approved: 'green', closed: 'gray', rejected: 'red', cancelled: 'gray',
-    locked: 'red', lost: 'red', none: 'gray', open: 'blue'
+    locked: 'red', lost: 'red', none: 'gray', open: 'blue', processing: 'amber', resolved: 'green', cleared: 'gray', confirmed: 'red',
+    high: 'red', medium: 'amber', low: 'gray'
 };
 export function StatusBadge({ value, labels }) {
     return <Badge tone={TONE[value] || 'gray'}>{(labels && labels[value]) || value}</Badge>;
@@ -77,7 +78,7 @@ export function Modal({ title, onClose, children, footer, wide }) {
 }
 
 /** Hộp nhập lý do (từ chối hồ sơ, khoá tài khoản...). */
-export function ReasonModal({ title, label = 'Lý do', confirmText = 'Xác nhận', danger = true, presets = [], onSubmit, onClose }) {
+export function ReasonModal({ title, label = 'Lý do', confirmText = 'Xác nhận', danger = true, presets = [], intro, onSubmit, onClose }) {
     const [reason, setReason] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
@@ -99,6 +100,7 @@ export function ReasonModal({ title, label = 'Lý do', confirmText = 'Xác nhậ
             <Button kind={danger ? 'danger' : 'primary'} disabled={busy} onClick={submit}>{busy ? 'Đang xử lý…' : confirmText}</Button>
         </>}>
             <ErrorBox error={error} />
+            {intro && <p className="muted">{intro}</p>}
             {presets.length > 0 && (
                 <div className="chips">
                     {presets.map((p) => <button key={p} className="chip" onClick={() => setReason(p)}>{p}</button>)}
@@ -106,7 +108,7 @@ export function ReasonModal({ title, label = 'Lý do', confirmText = 'Xác nhậ
             )}
             <label className="field">
                 <span>{label}</span>
-                <textarea rows={3} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} autoFocus />
+                <textarea rows={3} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} autoFocus />
             </label>
         </Modal>
     );
@@ -188,4 +190,43 @@ export function useLoad(fn, deps = []) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [...deps, n]);
     return { ...state, reload: () => setN((x) => x + 1) };
+}
+
+/** Ô số liệu ở đầu trang. */
+export function Stat({ label, value, sub, tone, href }) {
+    const body = <>
+        <span className="stat-label">{label}</span>
+        <span className={'stat-value' + (tone ? ' tone-' + tone : '')}>{value}</span>
+        {sub && <span className="stat-sub">{sub}</span>}
+    </>;
+    return href ? <a className="stat stat-link" href={href}>{body}</a> : <div className="stat">{body}</div>;
+}
+
+/** Biểu mẫu trong hộp thoại: tự lo trạng thái đang gửi và lỗi. */
+export function FormModal({ title, confirmText = 'Gửi', kind = 'primary', wide, onSubmit, onClose, children }) {
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    return (
+        <Modal title={title} wide={wide} onClose={onClose} footer={<>
+            <Button onClick={onClose}>Huỷ</Button>
+            <Button kind={kind} disabled={busy} onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                    await onSubmit();
+                    onClose();
+                } catch (e) {
+                    setError(e);
+                    setBusy(false);
+                }
+            }}>{busy ? 'Đang xử lý…' : confirmText}</Button>
+        </>}>
+            <ErrorBox error={error} />
+            {children}
+        </Modal>
+    );
+}
+
+export function Note({ tone = 'info', children }) {
+    return <div className={'note note-' + tone}>{children}</div>;
 }

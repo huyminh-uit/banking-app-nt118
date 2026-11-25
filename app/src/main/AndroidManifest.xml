@@ -206,6 +206,9 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".ui.support.CasesActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.support.HelpCenterActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

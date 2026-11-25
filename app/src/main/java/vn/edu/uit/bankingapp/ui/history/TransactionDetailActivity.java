@@ -28,6 +28,7 @@ import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.model.TransferRequest;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.data.model.Transaction;
+import vn.edu.uit.bankingapp.ui.support.CasesActivity;
 import vn.edu.uit.bankingapp.data.api.Api;
 import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.utils.Categories;
@@ -138,7 +139,10 @@ public class TransactionDetailActivity extends AppCompatActivity {
         });
         View actions = (View) findViewById(R.id.btnReceipt).getParent();
         findViewById(R.id.btnReceipt).setOnClickListener(v ->
-                Receipts.save(this, findViewById(R.id.content), "BienLai_" + t.code, actions, findViewById(R.id.rowCategory)));
+                Receipts.save(this, findViewById(R.id.content), "BienLai_" + t.code, actions, findViewById(R.id.rowCategory),
+                        findViewById(R.id.btnDispute)));
+        // Tra soát: gửi yêu cầu cho ngân hàng kiểm tra giao dịch này
+        findViewById(R.id.btnDispute).setOnClickListener(v -> CasesActivity.request(this, t));
         View btnRepeat = findViewById(R.id.btnRepeat);
         btnRepeat.setVisibility(isPerson && !t.isIn() ? View.VISIBLE : View.GONE);
         btnRepeat.setOnClickListener(v -> {

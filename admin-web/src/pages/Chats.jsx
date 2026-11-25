@@ -42,7 +42,7 @@ function Thread({ userId, onChanged }) {
         last.current = 0;
         setItems([]);
         let alive = true;
-        const load = () => api(`/chats/${userId}/messages?after=${last.current}`).then((r) => {
+        const load = () => api(`/chats/${userId}/messages?after=${last.current}`, { background: true }).then((r) => {
             if (!alive || !r.items.length) return;
             last.current = r.items[r.items.length - 1].id;
             setItems((x) => [...x, ...r.items]);
@@ -103,7 +103,7 @@ export default function Chats({ param }) {
     const [n, setN] = useState(0);
     useEffect(() => {
         let alive = true;
-        const load = () => api('/chats?status=' + status).then((r) => alive && setList(r.items)).catch(setError);
+        const load = () => api('/chats?status=' + status, { background: true }).then((r) => alive && setList(r.items)).catch(setError);
         load();
         const t = setInterval(load, 5000);
         return () => { alive = false; clearInterval(t); };

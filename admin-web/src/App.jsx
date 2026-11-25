@@ -1,30 +1,59 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, auth, setOnExpired } from './api.js';
-import { Toasts } from './ui.jsx';
+import { can, setPermissions } from './session.js';
+import { Toasts, Modal, Button } from './ui.jsx';
 import Icon from './icons.jsx';
 import { go } from './route.js';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
+import Approvals from './pages/Approvals.jsx';
 import Customers from './pages/Customers.jsx';
 import Ekyc from './pages/Ekyc.jsx';
 import Loans from './pages/Loans.jsx';
 import Cards from './pages/Cards.jsx';
 import Transactions from './pages/Transactions.jsx';
 import Chats from './pages/Chats.jsx';
+import Cases from './pages/Cases.jsx';
+import Alerts from './pages/Alerts.jsx';
+import Reports from './pages/Reports.jsx';
 import Broadcast from './pages/Broadcast.jsx';
+import Params from './pages/Params.jsx';
+import Audit from './pages/Audit.jsx';
 import Staff from './pages/Staff.jsx';
+import Account from './pages/Account.jsx';
 
+// [đường dẫn, tên, icon, quyền cần có (1 trong các quyền), khoá đếm việc chờ]
 const MENU = [
-    ['dashboard', 'Tổng quan', 'dashboard'],
-    ['customers', 'Khách hàng', 'users'],
-    ['ekyc', 'Duyệt eKYC', 'id', 'ekyc'],
-    ['loans', 'Khoản vay', 'loan', 'loans'],
-    ['cards', 'Thẻ', 'card', 'credit'],
-    ['transactions', 'Giao dịch', 'swap'],
-    ['chats', 'Hỗ trợ khách hàng', 'chat', 'chats'],
-    ['broadcast', 'Gửi thông báo', 'bell'],
-    ['staff', 'Nhân viên & nhật ký', 'shield']
+    ['Công việc', [
+        ['dashboard', 'Tổng quan', 'dashboard', null],
+        ['approvals', 'Hàng chờ phê duyệt', 'check', ['approvals.decide', 'approvals.own'], 'approvals'],
+    ]],
+    ['Khách hàng', [
+        ['customers', 'Hồ sơ khách hàng', 'users', ['customers.view']],
+        ['ekyc', 'Định danh eKYC', 'id', ['ekyc.review'], 'ekyc'],
+        ['chats', 'Hỗ trợ trực tuyến', 'chat', ['chat.handle'], 'chats'],
+        ['cases', 'Tra soát, khiếu nại', 'case', ['cases.handle'], 'cases'],
+    ]],
+    ['Sản phẩm', [
+        ['loans', 'Tín dụng', 'loan', ['loans.view'], 'loans'],
+        ['cards', 'Thẻ', 'card', ['cards.view'], 'credit'],
+        ['transactions', 'Giao dịch', 'swap', ['tx.view']],
+    ]],
+    ['Kiểm soát', [
+        ['alerts', 'Giám sát giao dịch', 'alert', ['alerts.view'], 'alerts'],
+        ['reports', 'Báo cáo, đối soát', 'report', ['reports.view']],
+        ['broadcast', 'Thông báo hàng loạt', 'bell', ['broadcast.request']],
+        ['params', 'Tham số hệ thống', 'sliders', ['params.view']],
+        ['audit', 'Nhật ký kiểm toán', 'shield', ['audit.view']],
+    ]],
+    ['Hệ thống', [
+        ['staff', 'Tài khoản nhân viên', 'key', ['staff.manage', 'logins.view']],
+        ['account', 'Tài khoản của tôi', 'user', null],
+    ]]
 ];
+
+const PAGES = { dashboard: Dashboard, approvals: Approvals, customers: Customers, ekyc: Ekyc, loans: Loans, cards: Cards, transactions: Transactions,
+    chats: Chats, cases: Cases, alerts: Alerts, reports: Reports, broadcast: Broadcast, params: Params, audit: Audit, staff: Staff, account: Account };
 
 /** Đường dẫn dạng #/customers/12 */
 function useRoute() {
@@ -38,43 +67,84 @@ function useRoute() {
     return route;
 }
 
+/**
+ * Tự đăng xuất khi không thao tác: đếm theo chuột / bàn phím của người dùng.
+ * Còn 60 giây thì hỏi "Bạn còn đó không?".
+ */
+function useIdle(minutes, active, onTimeout) {
+    const [left, setLeft] = useState(null);
+    const last = useRef(Date.now());
+    useEffect(() => {
+        if (!active) return undefined;
+        const touch = () => { last.current = Date.now(); };
+        const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
+        events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
+        last.current = Date.now();
+        const t = setInterval(() => {
+            const remain = minutes * 60 - Math.floor((Date.now() - last.current) / 1000);
+            if (remain <= 0) onTimeout();
+            else setLeft(remain <= 60 ? remain : null);
+        }, 1000);
+        return () => {
+            events.forEach((e) => window.removeEventListener(e, touch));
+            clearInterval(t);
+        };
+    }, [minutes, active, onTimeout]);
+    return [left, () => { last.current = Date.now(); setLeft(null); }];
+}
 
 export default function App() {
     const [staff, setStaff] = useState(null);
     const [checking, setChecking] = useState(!!auth.token);
+    const [notice, setNotice] = useState(null);
     const [counts, setCounts] = useState({});
     const [page, param] = useRoute();
 
-    useEffect(() => {
-        setOnExpired(() => {
-            auth.set(null);
-            setStaff(null);
-        });
-        if (auth.token) {
-            api('/me').then(setStaff).catch(() => auth.set(null)).finally(() => setChecking(false));
-        }
+    const enter = useCallback((s) => {
+        setPermissions(s.permissions);
+        setStaff(s);
     }, []);
 
-    // Số việc đang chờ (hiện trên menu), cập nhật mỗi 20 giây
+    const leave = useCallback((message) => {
+        auth.set(null);
+        setPermissions([]);
+        setStaff(null);
+        setNotice(message || null);
+    }, []);
+
+    useEffect(() => {
+        setOnExpired((message) => leave(message || 'Phiên làm việc đã hết hạn, vui lòng đăng nhập lại'));
+        if (auth.token) api('/me').then(enter).catch(() => auth.set(null)).finally(() => setChecking(false));
+    }, [enter, leave]);
+
+    const logout = useCallback(async (message) => {
+        await api('/auth/logout', { method: 'POST', body: {} }).catch(() => {});
+        leave(typeof message === 'string' ? message : null);
+    }, [leave]);
+
+    const onIdle = useCallback(() => logout('Đã tự đăng xuất do không thao tác quá lâu'), [logout]);
+    const [idleLeft, stay] = useIdle(staff ? staff.idleMinutes || 15 : 15, !!staff, onIdle);
+
+    // Số việc đang chờ trên menu: cập nhật mỗi 20 giây (không tính là thao tác của người dùng)
     useEffect(() => {
         if (!staff) return undefined;
-        const load = () => api('/dashboard').then((d) => setCounts(d.pending)).catch(() => {});
+        const load = () => api('/dashboard', { background: true }).then((d) => setCounts(d.todo || {})).catch(() => {});
         load();
         const t = setInterval(load, 20000);
         return () => clearInterval(t);
     }, [staff, page]);
 
     if (checking) return null;
-    if (!staff) return <Login onLogin={(s) => { setStaff(s); go('dashboard'); }} />;
+    if (!staff) return <Login notice={notice} onLogin={(s) => { setNotice(null); enter(s); go('dashboard'); }} />;
 
-    const logout = () => {
-        auth.set(null);
-        setStaff(null);
+    const groups = MENU.map(([name, items]) => [name, items.filter((m) => !m[3] || can(...m[3]))]).filter(([, items]) => items.length);
+    const allowed = groups.flatMap(([, items]) => items);
+    const current = allowed.find((m) => m[0] === page) || allowed[0];
+    const Page = PAGES[current[0]];
+    const stay2 = async () => {
+        stay();
+        await api('/me').catch(() => {});   // báo máy chủ là vẫn đang làm việc
     };
-    const pages = { dashboard: Dashboard, customers: Customers, ekyc: Ekyc, loans: Loans, cards: Cards, transactions: Transactions,
-        chats: Chats, broadcast: Broadcast, staff: Staff };
-    const Page = pages[page] || Dashboard;
-    const title = (MENU.find((m) => m[0] === page) || MENU[0])[1];
 
     return (
         <div className="layout">
@@ -83,38 +153,51 @@ export default function App() {
                     <div className="logo">B</div>
                     <div>
                         <b>Banking App</b>
-                        <small>Hệ thống quản trị</small>
+                        <small>Hệ thống vận hành nội bộ</small>
                     </div>
                 </div>
                 <nav>
-                    {MENU.map(([key, label, icon, countKey]) => (
-                        <a key={key} href={'#/' + key} className={'nav' + (page === key ? ' nav-on' : '')}>
-                            <span className="nav-icon"><Icon name={icon} /></span>
-                            <span>{label}</span>
-                            {countKey && counts[countKey] > 0 && <span className="nav-count">{counts[countKey]}</span>}
-                        </a>
+                    {groups.map(([name, items]) => (
+                        <div key={name} className="nav-group">
+                            <div className="nav-title">{name}</div>
+                            {items.map(([key, label, icon, , countKey]) => (
+                                <a key={key} href={'#/' + key} className={'nav' + (current[0] === key ? ' nav-on' : '')}>
+                                    <span className="nav-icon"><Icon name={icon} size={16} /></span>
+                                    <span>{label}</span>
+                                    {countKey && counts[countKey] > 0 && <span className="nav-count">{counts[countKey]}</span>}
+                                </a>
+                            ))}
+                        </div>
                     ))}
                 </nav>
-                <div className="side-foot">
-                    <div className="who">
-                        <div className="avatar">{staff.fullName.split(' ').slice(-1)[0][0].toUpperCase()}</div>
-                        <div>
-                            <b>{staff.fullName}</b>
-                            <small>{staff.role === 'admin' ? 'Quản trị viên' : 'Nhân viên'}</small>
-                        </div>
-                    </div>
-                    <button className="btn btn-ghost btn-sm" onClick={logout}><Icon name="logout" size={16} /> Đăng xuất</button>
-                </div>
             </aside>
             <main className="main">
                 <header className="topbar">
-                    <h1>{title}</h1>
-                    <span className="today">{new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' })}</span>
+                    <h1>{current[1]}</h1>
+                    <div className="top-right">
+                        <span className="today">{new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' })}</span>
+                        <a className="who" href="#/account" title="Tài khoản của tôi">
+                            <div className="avatar">{staff.fullName.split(' ').slice(-1)[0][0].toUpperCase()}</div>
+                            <div>
+                                <b>{staff.fullName}</b>
+                                <small>{staff.roleName}</small>
+                            </div>
+                        </a>
+                        <button className="btn btn-sm" onClick={() => logout()}><Icon name="logout" size={15} /> Đăng xuất</button>
+                    </div>
                 </header>
                 <div className="content">
                     <Page param={param} staff={staff} counts={counts} />
                 </div>
             </main>
+            {idleLeft !== null && (
+                <Modal title="Bạn còn làm việc không?" onClose={stay2} footer={<>
+                    <Button onClick={() => logout()}>Đăng xuất</Button>
+                    <Button kind="primary" onClick={stay2}>Tiếp tục làm việc</Button>
+                </>}>
+                    Phiên làm việc sẽ tự kết thúc sau <b>{idleLeft} giây</b> nữa vì không có thao tác.
+                </Modal>
+            )}
             <Toasts />
         </div>
     );

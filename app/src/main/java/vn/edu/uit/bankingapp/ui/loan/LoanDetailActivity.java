@@ -115,7 +115,9 @@ public class LoanDetailActivity extends AppCompatActivity {
         cardNext.setVisibility(next == null ? View.GONE : View.VISIBLE);
         if (next != null) {
             ((TextView) findViewById(R.id.tvNextLabel)).setText("Kỳ " + next.index + " · hạn " + Loans.dateText(next.dueDate));
-            ((TextView) findViewById(R.id.tvNextAmount)).setText(Format.money(next.total) + " VND");
+            // Quá hạn thì cộng thêm lãi phạt (server tính theo số ngày chậm)
+            ((TextView) findViewById(R.id.tvNextAmount)).setText(Format.money(next.total + a.lateFee) + " VND"
+                    + (a.lateFee > 0 ? "\n(gồm lãi phạt " + Format.money(a.lateFee) + ")" : ""));
             TextView days = findViewById(R.id.tvDays);
             long left = daysUntil(Loans.date(next.dueDate));
             days.setText(left > 0 ? "Còn " + left + " ngày" : left == 0 ? "Hạn hôm nay" : "Quá hạn " + (-left) + " ngày");
@@ -169,11 +171,12 @@ public class LoanDetailActivity extends AppCompatActivity {
     private void payNext() {
         if (loan == null || loan.next == null) return;
         Dto.LoanRow next = loan.next;
-        if (AccountStore.balance() < next.total) {
+        long due = next.total + loan.lateFee;
+        if (AccountStore.balance() < due) {
             toast("Số dư không đủ để trả kỳ này");
             return;
         }
-        PinSheet.show(this, "Trả kỳ " + next.index + ": " + Format.money(next.total) + " VND", new PinSheet.Listener() {
+        PinSheet.show(this, "Trả kỳ " + next.index + ": " + Format.money(due) + " VND", new PinSheet.Listener() {
             @Override
             public void onSuccess(String pinToken) {
                 Loans.pay(LoanDetailActivity.this, code, false, pinToken, l -> {

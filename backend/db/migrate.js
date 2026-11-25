@@ -11,8 +11,9 @@ const { pool } = require('../src/db');
     const staff = await pool.query('SELECT COUNT(*)::int AS n FROM staff');
     if (staff.rows[0].n === 0) {
         const pass = process.env.ADMIN_PASSWORD || 'Admin@2026';
-        await pool.query(`INSERT INTO staff (username, full_name, role, password_hash) VALUES ('admin', 'Quản trị viên', 'admin', $1)`,
+        await pool.query(`INSERT INTO staff (username, full_name, role, password_hash) VALUES ('admin', 'Quản trị hệ thống', 'admin', $1)`,
             [await bcrypt.hash(pass, 10)]);
+        // Đây là mật khẩu tạm: lần đăng nhập đầu bắt buộc đổi mật khẩu và bật xác thực 2 bước
         console.log('Đã tạo tài khoản web admin: admin / ' + (process.env.ADMIN_PASSWORD ? '(ADMIN_PASSWORD trong .env)' : pass));
     }
     // Khách hàng cũ chưa có thẻ: cấp thẻ ghi nợ nội địa mặc định

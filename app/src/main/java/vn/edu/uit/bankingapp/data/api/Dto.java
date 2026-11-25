@@ -432,6 +432,8 @@ public final class Dto {
         public int months, paidPeriods;
         public double rate;
         public boolean autoDebit, overdue;
+        public long lateFee;        // lãi phạt của kỳ đang quá hạn
+        public int overdueDays;
         public LoanRow next;
         public List<LoanRow> schedule;
     }
@@ -527,6 +529,34 @@ public final class Dto {
 
         public ChatReq(String body) {
             this.body = body;
+        }
+    }
+
+    // ---------- Tra soát giao dịch ----------
+    public static class CaseEvent {
+        public long id;
+        public String actor, body, createdAt;
+    }
+
+    public static class Case {
+        public String code, category, categoryName, description, status, statusName, resolution, dueAt, createdAt, resolvedAt, txCode;
+        public long refundAmount, txAmount;
+        public boolean open;
+        public List<CaseEvent> events;
+    }
+
+    public static class CaseList {
+        public List<Case> items;
+    }
+
+    public static class CaseReq {
+        public long txId;
+        public String category, description;
+
+        public CaseReq(long txId, String category, String description) {
+            this.txId = txId;
+            this.category = category;
+            this.description = description;
         }
     }
 

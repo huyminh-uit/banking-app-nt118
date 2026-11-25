@@ -13,15 +13,9 @@ import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.ImageViewCompat;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-import java.util.List;
-import java.util.Locale;
 
 import vn.edu.uit.bankingapp.R;
-import vn.edu.uit.bankingapp.data.AccountStore;
-import vn.edu.uit.bankingapp.data.model.Transaction;
-import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /** Màn 51: trung tâm hỗ trợ. */
@@ -66,7 +60,7 @@ public class HelpCenterActivity extends AppCompatActivity {
         findViewById(R.id.cardCall).setOnClickListener(v -> Support.call(this));
 
         LinearLayout others = findViewById(R.id.others);
-        addRow(others, R.drawable.ic_refresh, R.color.warning, "Yêu cầu tra soát giao dịch", this::requestCheck);
+        addRow(others, R.drawable.ic_refresh, R.color.warning, "Yêu cầu tra soát giao dịch", () -> CasesActivity.open(this));
         addRow(others, R.drawable.ic_language, R.color.teal, "Tìm chi nhánh / ATM gần nhất", () -> Support.findAtm(this));
     }
 
@@ -79,29 +73,5 @@ public class HelpCenterActivity extends AppCompatActivity {
         ((TextView) row.findViewById(R.id.tvTitle)).setText(title);
         row.setOnClickListener(v -> action.run());
         parent.addView(row);
-    }
-
-    /** Chọn giao dịch cần tra soát → gửi yêu cầu. */
-    private void requestCheck() {
-        List<Transaction> list = AccountStore.recent();
-        String[] items = new String[list.size()];
-        for (int i = 0; i < list.size(); i++) {
-            Transaction t = list.get(i);
-            items[i] = t.title() + "  " + Format.signedMoney(t.amount, t.isIn());
-        }
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Chọn giao dịch cần tra soát")
-                .setItems(items, (d, which) -> {
-                    Transaction t = list.get(which);
-                    String code = String.format(Locale.US, "TS%06d", System.currentTimeMillis() % 1_000_000);
-                    new MaterialAlertDialogBuilder(this)
-                            .setTitle("Đã gửi yêu cầu tra soát")
-                            .setMessage("Mã yêu cầu: " + code + "\nGiao dịch: " + t.title() + " "
-                                    + Format.signedMoney(t.amount, t.isIn()) + " VND\n\n"
-                                    + "Ngân hàng sẽ phản hồi trong 3–5 ngày làm việc qua mục Thông báo.")
-                            .setPositiveButton("Đã hiểu", null)
-                            .show();
-                })
-                .show();
     }
 }

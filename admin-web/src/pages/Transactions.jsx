@@ -1,44 +1,56 @@
 import React, { useState } from 'react';
-import { api } from '../api.js';
-import { money, dateTime, TX_TYPE } from '../format.js';
-import { Card, Loading, ErrorBox, Empty, Button, Pager, Badge, useLoad } from '../ui.jsx';
+import { api, download } from '../api.js';
+import { money, vnd, dateTime, TX_TYPE, todayVN } from '../format.js';
+import { Card, Loading, ErrorBox, Empty, Button, Pager, Badge, toast, useLoad } from '../ui.jsx';
+import Icon from '../icons.jsx';
 
 export default function Transactions() {
-    const [form, setForm] = useState({ q: '', type: '', direction: '', from: '', to: '', min: '' });
-    const [filter, setFilter] = useState(form);
+    const [f, setF] = useState({ q: '', type: '', direction: '', from: '', to: '', min: '' });
+    const [query, setQuery] = useState(f);
     const [page, setPage] = useState(1);
-    const qs = Object.entries(filter).filter(([, val]) => val).map(([k, val]) => `${k}=${encodeURIComponent(val)}`).join('&');
+    const qs = Object.entries(query).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
     const { data, error, loading } = useLoad(() => api(`/transactions?page=${page}&limit=30&${qs}`), [page, qs]);
-    const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+    const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+    const exportCsv = async () => {
+        try {
+            await download('/transactions/export?' + qs, `giao-dich-${todayVN()}.csv`);
+            toast('Đã xuất file (việc xuất được ghi nhật ký)');
+        } catch (e) {
+            toast(e.message);
+        }
+    };
     return (
-        <Card title="Tra cứu giao dịch">
-            <form className="filters" onSubmit={(e) => { e.preventDefault(); setPage(1); setFilter(form); }}>
-                <input placeholder="Mã GD, nội dung, tên, số TK…" value={form.q} onChange={set('q')} />
-                <select value={form.type} onChange={set('type')}>
-                    <option value="">Mọi loại</option>
-                    {Object.entries(TX_TYPE).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                </select>
-                <select value={form.direction} onChange={set('direction')}>
-                    <option value="">Vào & ra</option><option value="in">Tiền vào</option><option value="out">Tiền ra</option>
-                </select>
-                <input type="date" value={form.from} onChange={set('from')} title="Từ ngày" />
-                <input type="date" value={form.to} onChange={set('to')} title="Đến ngày" />
-                <input type="number" placeholder="Từ số tiền" value={form.min} onChange={set('min')} min="0" step="100000" />
-                <Button kind="primary">Lọc</Button>
+        <Card title="Tra cứu giao dịch" actions={<Button small onClick={exportCsv}><Icon name="download" size={15} /> Xuất Excel (CSV)</Button>}>
+            <form className="filters" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(f); }}>
+                <input placeholder="Mã giao dịch, tên khách, số tài khoản, nội dung…" value={f.q} onChange={set('q')} />
+                <select value={f.type} onChange={set('type')}><option value="">Mọi loại</option>{Object.entries(TX_TYPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                <select value={f.direction} onChange={set('direction')}><option value="">Ghi nợ + ghi có</option><option value="out">Ghi nợ (tiền ra)</option><option value="in">Ghi có (tiền vào)</option></select>
+                <input type="date" value={f.from} onChange={set('from')} title="Từ ngày" />
+                <input type="date" value={f.to} onChange={set('to')} title="Đến ngày" />
+                <input type="number" min="0" step="1000000" placeholder="Từ số tiền" value={f.min} onChange={set('min')} style={{ width: 130 }} />
+                <Button kind="primary"><Icon name="search" size={15} /> Lọc</Button>
             </form>
             <ErrorBox error={error} />
+            {data && (
+                <div className="summary">
+                    <span>{data.total.toLocaleString('vi-VN')} bút toán</span>
+                    <span>Tổng ghi có <b className="pos">{vnd(data.totalIn)}</b></span>
+                    <span>Tổng ghi nợ <b>{vnd(data.totalOut)}</b></span>
+                </div>
+            )}
             {loading && !data ? <Loading /> : data && data.items.length === 0 ? <Empty>Không có giao dịch phù hợp</Empty> : data && (
                 <>
-                    <table className="table">
-                        <thead><tr><th>Thời gian</th><th>Mã GD</th><th>Tài khoản</th><th>Loại</th><th>Đối tác</th><th>Nội dung</th><th className="num">Số tiền</th></tr></thead>
+                    <table className="table table-compact">
+                        <thead><tr><th>Thời gian</th><th>Mã giao dịch</th><th>Khách hàng</th><th>Loại</th><th>Đối ứng</th><th>Nội dung</th><th className="num">Số tiền</th><th className="num">Số dư sau</th></tr></thead>
                         <tbody>{data.items.map((t) => (
                             <tr key={t.id}>
                                 <td>{dateTime(t.createdAt)}</td><td className="mono">{t.code}</td>
                                 <td><a href={'#/customers/' + t.userId}>{t.fullName}</a><div className="muted small mono">{t.accountNo}</div></td>
                                 <td>{TX_TYPE[t.type] || t.type}{t.faceVerified && <Badge tone="blue">Khuôn mặt</Badge>}</td>
-                                <td>{t.counterpartyName || '—'}{t.counterpartyBank && t.counterpartyBank !== 'BAPP' && <div className="muted small">{t.counterpartyBank} {t.counterpartyAccount}</div>}</td>
+                                <td>{t.counterpartyName || '—'}<div className="muted small mono">{t.counterpartyAccount}{t.counterpartyBank ? ' · ' + t.counterpartyBank : ''}</div></td>
                                 <td className="ellipsis" title={t.note}>{t.note}</td>
                                 <td className={'num ' + (t.direction === 'in' ? 'pos' : 'neg')}>{t.direction === 'in' ? '+' : '−'}{money(t.amount)}</td>
+                                <td className="num">{money(t.balanceAfter)}</td>
                             </tr>
                         ))}</tbody>
                     </table>

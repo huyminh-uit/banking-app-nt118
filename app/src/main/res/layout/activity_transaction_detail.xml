@@ -224,6 +224,15 @@
                     android:layout_weight="1"
                     android:text="Chuyển lại" />
             </LinearLayout>
+
+            <!-- Gửi yêu cầu tra soát cho giao dịch này -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDispute"
+                style="@style/BankButtonOutline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Yêu cầu tra soát giao dịch này" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </LinearLayout>
