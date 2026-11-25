@@ -191,8 +191,14 @@ public final class Dto {
         public boolean current;
     }
 
-    public static class EkycReq {
-        public String idNumber, fullName, dob, gender, issuedDate, address;
+    public static class EkycStatus {
+        public String ekycStatus;
+        public EkycRequest request;
+    }
+
+    public static class EkycRequest {
+        public long id;
+        public String status, reason, createdAt, reviewedAt;
     }
 
     // ---------- Trang chủ / chuyển tiền ----------
@@ -212,6 +218,7 @@ public final class Dto {
         public String bankCode, accountNo, note, pinToken, idempotencyKey;
         public long amount;
         public boolean faceVerified;
+        public String faceToken;      // bắt buộc khi trên 10 triệu, lấy từ POST /face/verify
     }
 
     public static class TxResult {
@@ -349,5 +356,191 @@ public final class Dto {
 
     public static class Answer {
         public String answer, source;
+    }
+
+    // ---------- Thẻ ----------
+    public static class Card {
+        public long id;
+        public String product, name, numberMasked, last4, expiry, status, lockedBy, createdAt;
+        public boolean credit, physical, online, atm, contactless, hasPin;
+        public long creditLimit, creditUsed, creditAvailable;
+    }
+
+    public static class CreditApplication {
+        public String code, status, reason, createdAt, reviewedAt;
+        public long income, requestedLimit;
+        public Long approvedLimit;
+    }
+
+    public static class CardList {
+        public List<Card> cards;
+        public CreditApplication creditApplication;
+    }
+
+    public static class CardRes {
+        public Card card;
+    }
+
+    public static class OpenCardReq {
+        public String product, pinToken;
+        public boolean physical;
+
+        public OpenCardReq(String product, boolean physical, String pinToken) {
+            this.product = product;
+            this.physical = physical;
+            this.pinToken = pinToken;
+        }
+    }
+
+    public static class CardSettingsReq {
+        public Boolean online, atm, contactless;
+    }
+
+    public static class CardNumber {
+        public String number, cvv, expiry;
+    }
+
+    public static class CardPinReq {
+        public String cardPin, pinToken;
+
+        public CardPinReq(String cardPin, String pinToken) {
+            this.cardPin = cardPin;
+            this.pinToken = pinToken;
+        }
+    }
+
+    public static class CreditReq {
+        public long income, requestedLimit;
+        public String incomeSource, job;
+    }
+
+    public static class CreditRes {
+        public CreditApplication application;
+    }
+
+    // ---------- Vay ----------
+    public static class LoanRow implements Serializable {
+        public int index;
+        public String dueDate;
+        public long principal, interest, total;
+        public boolean paid;
+    }
+
+    public static class Loan implements Serializable {
+        public String code, product, productName, method, purpose, status, reason, firstDue, createdAt, disbursedAt, closedAt, collateral;
+        public long amount, paidPrincipal, paidInterest, remainingPrincipal, settleAmount;
+        public int months, paidPeriods;
+        public double rate;
+        public boolean autoDebit, overdue;
+        public LoanRow next;
+        public List<LoanRow> schedule;
+    }
+
+    public static class LoanList {
+        public List<Loan> items;
+    }
+
+    public static class Business {
+        public String name, field, taxCode;
+        public long revenue;
+    }
+
+    public static class LoanReq {
+        public String product, method, purpose, job, collateral, verifyToken;
+        public long amount, income;
+        public int months;
+        public Business business;
+    }
+
+    public static class AutoDebitReq {
+        public boolean autoDebit;
+
+        public AutoDebitReq(boolean autoDebit) {
+            this.autoDebit = autoDebit;
+        }
+    }
+
+    // ---------- Ví điện tử ----------
+    public static class WalletLink {
+        public String wallet, name, walletPhone, linkedAt;
+        public long dailyLimit, usedToday;
+        public boolean enabled;
+    }
+
+    public static class WalletInfo {
+        public List<WalletLink> links;
+        public List<Transaction> transactions;
+        public List<Long> limits;
+    }
+
+    public static class WalletLinkRes {
+        public WalletLink link;
+    }
+
+    public static class LinkWalletReq {
+        public String wallet, pinToken, verifyToken;
+        public long dailyLimit;
+
+        public LinkWalletReq(String wallet, long dailyLimit, String pinToken) {
+            this.wallet = wallet;
+            this.dailyLimit = dailyLimit;
+            this.pinToken = pinToken;
+        }
+    }
+
+    public static class WalletUpdateReq {
+        public Long dailyLimit;
+        public Boolean enabled;
+    }
+
+    public static class AmountPinReq {
+        public long amount;
+        public String pinToken;
+
+        public AmountPinReq(long amount, String pinToken) {
+            this.amount = amount;
+            this.pinToken = pinToken;
+        }
+    }
+
+    // ---------- Khuôn mặt ----------
+    public static class FaceToken {
+        public String faceToken;
+        public boolean enrolled;
+        public double score;
+    }
+
+    // ---------- Chat với nhân viên ----------
+    public static class ChatMessage {
+        public long id;
+        public String sender, staffName, body, createdAt;
+        public boolean hasImage;
+    }
+
+    public static class ChatPage {
+        public List<ChatMessage> items;
+        public String status;
+    }
+
+    public static class ChatReq {
+        public String body;
+
+        public ChatReq(String body) {
+            this.body = body;
+        }
+    }
+
+    // ---------- Thông báo đẩy ----------
+    public static class DeviceReq {
+        public String token;
+
+        public DeviceReq(String token) {
+            this.token = token;
+        }
+    }
+
+    // ---------- Ngân hàng (VietQR) ----------
+    public static class Bank {
+        public String code, shortName, fullName, bin;
     }
 }

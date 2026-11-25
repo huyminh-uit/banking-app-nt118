@@ -15,7 +15,7 @@ import vn.edu.uit.bankingapp.data.Wallets;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 89: chi tiết một lần thanh toán qua ví. */
+/** Màn 89: chi tiết một giao dịch qua ví (nạp vào ví / rút về tài khoản). */
 public class WalletTxActivity extends AppCompatActivity {
 
     private static final String EXTRA_TX = "tx";
@@ -38,23 +38,24 @@ public class WalletTxActivity extends AppCompatActivity {
             return;
         }
         Wallets.Wallet w = Wallets.get(t.walletKey);
-        ((TextView) findViewById(R.id.tvTitle)).setText("Thanh toán qua " + w.name);
-        ((TextView) findViewById(R.id.tvAmount)).setText(Format.signedMoney(t.amount, false) + " VND");
+        ((TextView) findViewById(R.id.tvTitle)).setText((t.in ? "Rút tiền từ " : "Nạp tiền vào ") + w.name);
+        ((TextView) findViewById(R.id.tvAmount)).setText(Format.signedMoney(t.amount, t.in) + " VND");
 
         LinearLayout rows = findViewById(R.id.rows);
         Ui.addRow(getLayoutInflater(), rows, "Thời gian", t.time + " · " + t.day);
-        Ui.addRow(getLayoutInflater(), rows, "Tài khoản trừ tiền", AccountStore.accountDisplay());
-        Ui.addRow(getLayoutInflater(), rows, "Đơn vị nhận", w.name);
-        Ui.addRow(getLayoutInflater(), rows, "Cửa hàng", t.merchant);
-        Ui.addRow(getLayoutInflater(), rows, "Nội dung", t.content);
-        Ui.addRow(getLayoutInflater(), rows, "Hình thức", "Thanh toán liên kết ví");
+        Ui.addRow(getLayoutInflater(), rows, t.in ? "Tài khoản nhận tiền" : "Tài khoản trừ tiền", AccountStore.accountDisplay());
+        Ui.addRow(getLayoutInflater(), rows, "Ví điện tử", w.name);
+        Ui.addRow(getLayoutInflater(), rows, "Loại giao dịch", t.merchant);
+        if (t.content != null && !t.content.isEmpty()) Ui.addRow(getLayoutInflater(), rows, "Nội dung", t.content);
+        Ui.addRow(getLayoutInflater(), rows, "Hình thức", "Liên kết ví điện tử");
         Ui.addRow(getLayoutInflater(), rows, "Số dư sau giao dịch", Format.money(t.balanceAfter) + " VND");
         Ui.addRow(getLayoutInflater(), rows, "Mã giao dịch", t.code);
 
         long limit = Wallets.limit(this, t.walletKey);
-        ((TextView) findViewById(R.id.tvNote)).setText("Giao dịch dưới hạn mức đã đăng ký nên ví được trừ tiền trực tiếp, "
-                + "không cần OTP. Ngày " + t.day + " đã dùng " + Format.money(Wallets.usedOn(t.walletKey, t.day))
-                + " / " + Format.money(limit) + " VND.");
+        ((TextView) findViewById(R.id.tvNote)).setText(t.in
+                ? "Tiền rút từ ví về được cộng ngay vào tài khoản, không tính vào hạn mức ví."
+                : "Giao dịch trong hạn mức đã đăng ký nên ví được trừ tiền trực tiếp, không cần OTP. Ngày " + t.day
+                + " đã dùng " + Format.money(Wallets.usedOn(t.walletKey, t.day)) + " / " + Format.money(limit) + " VND.");
 
         // Mở từ màn Ví đã liên kết nên chỉ cần quay lại
         findViewById(R.id.btnNext).setOnClickListener(v -> finish());

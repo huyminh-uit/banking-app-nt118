@@ -35,6 +35,10 @@ public class WalletsActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        Wallets.refresh(this, this::render);
+    }
+
+    private void render() {
         LinearLayout list = findViewById(R.id.wallets);
         list.removeAllViews();
         for (Wallets.Wallet w : Wallets.ALL) {

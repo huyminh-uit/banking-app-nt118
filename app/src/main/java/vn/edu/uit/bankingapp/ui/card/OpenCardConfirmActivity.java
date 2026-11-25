@@ -77,7 +77,11 @@ public class OpenCardConfirmActivity extends AppCompatActivity {
         PinSheet.show(this, "Xác nhận mở " + type.fullName, new PinSheet.Listener() {
             @Override
             public void onSuccess(String pinToken) {
-                done();
+                btnBusy(true);
+                Cards.open(OpenCardConfirmActivity.this, type.key, physical, pinToken, ok -> {
+                    btnBusy(false);
+                    if (ok) done();
+                });
             }
 
             @Override
@@ -91,9 +95,14 @@ public class OpenCardConfirmActivity extends AppCompatActivity {
         });
     }
 
+    private void btnBusy(boolean busy) {
+        MaterialButton btn = findViewById(R.id.btnNext);
+        btn.setEnabled(!busy);
+        btn.setText(busy ? "Đang mở thẻ…" : "Xác nhận");
+    }
+
     /** Màn 66: mở thẻ thành công. */
     private void done() {
-        Cards.open(this, type.key, physical);
 
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.title = "Mở thẻ thành công";
@@ -104,7 +113,7 @@ public class OpenCardConfirmActivity extends AppCompatActivity {
                 : "Thẻ phi vật lý đã sẵn sàng để thanh toán online và chạm điện thoại.";
         s.cardKey = type.key;
         s.row("Số thẻ", type.number(false))
-                .row("Hiệu lực đến", Cards.EXPIRY)
+                .row("Hiệu lực đến", Cards.expiry(type.key))
                 .row("Trạng thái", "Đã kích hoạt");
         s.note = "Đặt mã PIN thẻ tại ATM hoặc trong mục Chi tiết thẻ trước khi rút tiền.";
         s.noteInfo = true;

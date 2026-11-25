@@ -105,7 +105,7 @@ public final class ApiClient {
         public synchronized Request authenticate(Route route, Response response) throws IOException {
             String path = response.request().url().encodedPath();
             // Sai mật khẩu khi đăng nhập cũng trả 401: không phải hết phiên
-            if (path.contains("/auth/login") || path.contains("/auth/refresh") || path.contains("/auth/register")
+            if (path.contains("/auth/login") || path.contains("/auth/face-login") || path.contains("/auth/refresh") || path.contains("/auth/register")
                     || path.contains("/auth/logout")) {
                 return null;
             }

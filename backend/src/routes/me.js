@@ -225,35 +225,6 @@ router.delete('/sessions/:id', wrap(async (req, res) => {
     res.json({ ok: true });
 }));
 
-// ---------- eKYC (CCCD) ----------
-
-router.post('/ekyc', wrap(async (req, res) => {
-    const u = req.user;
-    if (u.ekyc_status === 'verified') throw bad('EKYC_DONE', 'Tài khoản đã xác thực CCCD');
-    const idNumber = v.digits(req.body.idNumber);
-    if (!/^\d{12}$/.test(idNumber)) throw bad('INVALID_ID', 'Số CCCD gồm 12 chữ số');
-    const name = upperVi(v.fullName(req.body.fullName));
-    if (name !== u.full_name) throw bad('NAME_MISMATCH', 'Họ tên trên CCCD không khớp với tên đăng ký tài khoản');
-
-    const parse = (s) => {
-        const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v.str(s));
-        return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
-    };
-    const dob = parse(req.body.dob);
-    const issued = parse(req.body.issuedDate);
-    if (!dob) throw bad('INVALID_DOB', 'Ngày sinh không hợp lệ (dd/MM/yyyy)');
-    const dup = await db.query('SELECT 1 FROM users WHERE id_number = $1 AND id <> $2', [idNumber, u.id]);
-    if (dup.rows.length) throw conflict('ID_EXISTS', 'Số CCCD này đã được dùng cho tài khoản khác');
-
-    // Hồ sơ hợp lệ (tên khớp, CCCD chưa dùng, ảnh đã chụp + khuôn mặt đã xác thực ở app) -> duyệt ngay
-    await db.query(
-        `UPDATE users SET id_number = $1, dob = $2, gender = $3, id_issued = $4, address = $5,
-            ekyc_status = 'verified', updated_at = now() WHERE id = $6`,
-        [idNumber, dob, v.str(req.body.gender).slice(0, 10) || null, issued, v.str(req.body.address).slice(0, 200) || null, u.id]);
-    await notify.add(db, u.id, { type: 'system', icon: 'shield', title: 'Xác thực CCCD thành công',
-        body: `Hạn mức chuyển tiền đã được nâng lên ${u.daily_limit / 1000000} triệu/ngày.` });
-    const fresh = (await db.query('SELECT * FROM users WHERE id = $1', [u.id])).rows[0];
-    res.json(await profileJson(fresh));
-}));
+// eKYC (gửi ảnh CCCD + chân dung, nhân viên duyệt) nằm ở routes/ekyc.js
 
 module.exports = { router, effectiveDaily, PER_TRANSACTION, FACE_THRESHOLD };

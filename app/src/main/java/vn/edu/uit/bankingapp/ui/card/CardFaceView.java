@@ -156,7 +156,7 @@ public class CardFaceView extends View {
         paint.setTypeface(regular);
         paint.setTextSize(14 * s);
         paint.setLetterSpacing(0.08f);
-        String number = full ? type.number(true) : "••••  ••••  ••••  " + type.last4;
+        String number = full ? type.number(true) : "••••  ••••  ••••  " + type.last4();
         canvas.drawText(number, pad, h * 0.63f, paint);
         paint.setLetterSpacing(0f);
 

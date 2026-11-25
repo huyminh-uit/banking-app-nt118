@@ -9,6 +9,10 @@ function handler(err, req, res, next) {
     if (err instanceof ApiError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message, ...(err.extra || {}) } });
     }
+    if (err.name === 'MulterError') {
+        const msg = err.code === 'LIMIT_FILE_SIZE' ? 'Ảnh quá lớn (tối đa 6 MB)' : 'Dữ liệu tải lên không hợp lệ';
+        return res.status(400).json({ error: { code: 'UPLOAD_' + err.code, message: msg } });
+    }
     if (err.type === 'entity.parse.failed') {
         return res.status(400).json({ error: { code: 'BAD_JSON', message: 'Dữ liệu gửi lên không đúng định dạng JSON' } });
     }

@@ -1,14 +1,23 @@
 package vn.edu.uit.bankingapp.data;
 
+import android.app.Activity;
 import android.content.Context;
-import android.content.SharedPreferences;
+import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+
+import retrofit2.Call;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.ApiService;
+import vn.edu.uit.bankingapp.data.api.Dto;
 
 /**
  * Thẻ ngân hàng (màn 59–70): 3 loại thẻ và trạng thái thẻ người dùng đang có.
- * Mỗi tài khoản mở xong được cấp sẵn thẻ ghi nợ nội địa Napas; trạng thái thẻ lưu trên máy.
+ * Mỗi tài khoản mở xong được cấp sẵn thẻ ghi nợ nội địa Napas. Số thẻ, trạng thái, cài đặt lấy từ server (API /cards).
  */
 public final class Cards {
 
@@ -56,10 +65,17 @@ public final class Cards {
             this.conditions = conditions;
         }
 
-        /** "4219 •••• •••• 5021" hoặc đủ số khi full = true. */
+            /** Số thẻ thật của người dùng (lấy từ server). Chưa có thẻ thì chỉ hiện đầu số. Đủ số chỉ có sau khi nhập PIN. */
         public String number(boolean full) {
-            return full ? bin + " " + middle.substring(0, 4) + " " + middle.substring(4) + " " + last4
-                    : bin + " •••• •••• " + last4;
+            Dto.Card c = card(key);
+            if (c == null) return bin + " •••• •••• ••••";
+            String revealed = REVEALED.get(key);
+            return full && revealed != null ? revealed : c.numberMasked;
+        }
+
+        public String last4() {
+            Dto.Card c = card(key);
+            return c == null ? "••••" : c.last4;
         }
 
         public String annualFeeText() {
@@ -110,83 +126,204 @@ public final class Cards {
     public static final String SET_CONTACTLESS = "contactless";
     public static final String SET_LOST = "lost";
 
-    private static final String PREFS = "cards";
-    private static final String KEY_OWNED = "owned";
-    private static final String KEY_CREDIT_APP = "credit_app";
+    /** Kết quả thao tác gọi server: ok = thành công (lỗi thì đã hiện Toast). */
+    public interface Result {
+        void done(boolean ok);
+    }
+
+    // Thẻ của người dùng lấy từ GET /cards, giữ lại để các màn dùng chung
+    private static final Map<String, Dto.Card> OWNED = new LinkedHashMap<>();
+    private static final Map<String, String> REVEALED = new HashMap<>();   // số thẻ đầy đủ (chỉ giữ trong bộ nhớ)
+    private static Dto.CreditApplication creditApp;
 
     private Cards() {}
-
-    private static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    }
 
     public static Type get(String key) {
         for (Type t : ALL) if (t.key.equals(key)) return t;
         return ALL[0];
     }
 
+    public static Dto.Card card(String key) {
+        return OWNED.get(key);
+    }
+
+    private static void put(Dto.Card c) {
+        if (c == null) return;
+        if ("closed".equals(c.status)) OWNED.remove(c.product);
+        else OWNED.put(c.product, c);
+    }
+
+    /** Tải lại danh sách thẻ từ server rồi gọi done. */
+    public static void refresh(Activity a, Runnable done) {
+        Api.call(a, Api.get().cards(), r -> {
+            OWNED.clear();
+            if (r.cards != null) for (Dto.Card c : r.cards) put(c);
+            creditApp = r.creditApplication;
+            done.run();
+        }, e -> {
+            Toast.makeText(a, e.message, Toast.LENGTH_SHORT).show();
+            done.run();
+        });
+    }
+
     /** Các thẻ đang có, theo thứ tự mở. */
     public static List<Type> owned(Context c) {
         List<Type> list = new ArrayList<>();
-        for (String k : prefs(c).getString(KEY_OWNED, NAPAS).split(",")) {
-            if (!k.isEmpty()) list.add(get(k));
-        }
+        for (String k : OWNED.keySet()) list.add(get(k));
         return list;
     }
 
     public static boolean isOwned(Context c, String key) {
-        for (Type t : owned(c)) if (t.key.equals(key)) return true;
-        return false;
-    }
-
-    /** Mở thẻ mới (thẻ ghi nợ, màn 66). */
-    public static void open(Context c, String key, boolean physical) {
-        if (isOwned(c, key)) return;
-        String owned = prefs(c).getString(KEY_OWNED, NAPAS);
-        prefs(c).edit().putString(KEY_OWNED, owned + "," + key)
-                .putBoolean(key + "_physical", physical).apply();
+        return OWNED.containsKey(key);
     }
 
     public static boolean isPhysical(Context c, String key) {
-        return prefs(c).getBoolean(key + "_physical", true);
+        Dto.Card k = card(key);
+        return k == null || k.physical;
     }
 
-    /** Cài đặt thẻ: khoá thẻ mặc định tắt, các quyền thanh toán mặc định bật. */
+    public static String expiry(String key) {
+        Dto.Card k = card(key);
+        return k == null ? "—" : k.expiry;
+    }
+
+    /** Trạng thái / cài đặt hiện tại của thẻ. */
     public static boolean setting(Context c, String key, String setting) {
-        boolean def = !setting.equals(SET_LOCKED) && !setting.equals(SET_LOST);
-        return prefs(c).getBoolean(key + "_" + setting, def);
+        Dto.Card k = card(key);
+        if (k == null) return false;
+        switch (setting) {
+            case SET_LOCKED: return "locked".equals(k.status);
+            case SET_LOST: return "lost".equals(k.status);
+            case SET_ONLINE: return k.online;
+            case SET_ATM: return k.atm;
+            case SET_CONTACTLESS: return k.contactless;
+            default: return false;
+        }
     }
 
-    public static void setSetting(Context c, String key, String setting, boolean value) {
-        prefs(c).edit().putBoolean(key + "_" + setting, value).apply();
+    public static boolean lockedByBank(String key) {
+        Dto.Card k = card(key);
+        return k != null && "bank".equals(k.lockedBy);
     }
 
     public static String statusText(Context c, String key) {
         if (setting(c, key, SET_LOST)) return "Đã báo mất";
+        if (lockedByBank(key)) return "Ngân hàng tạm khoá";
         if (setting(c, key, SET_LOCKED)) return "Đang khoá";
         return "Đang hoạt động";
     }
 
-    public static String cardPin(Context c, String key) {
-        return prefs(c).getString(key + "_pin", "");
+    private static void handle(Activity a, Call<Dto.CardRes> call, Result r) {
+        Api.call(a, call, res -> {
+            put(res.card);
+            r.done(true);
+        }, e -> {
+            Toast.makeText(a, e.message, Toast.LENGTH_LONG).show();
+            r.done(false);
+        });
     }
 
-    public static void setCardPin(Context c, String key, String pin) {
-        prefs(c).edit().putString(key + "_pin", pin).apply();
+    /**
+     * Đổi cài đặt thẻ trên server: khoá / mở khoá (cần pinToken) / báo mất (cần pinToken) /
+     * bật tắt thanh toán online, ATM, không chạm.
+     */
+    public static void update(Activity a, String key, String setting, boolean on, String pinToken, Result r) {
+        Dto.Card k = card(key);
+        if (k == null) {
+            r.done(false);
+            return;
+        }
+        ApiService api = Api.get();
+        switch (setting) {
+            case SET_LOCKED:
+                handle(a, on ? api.lockCard(k.id, new Dto.Ok()) : api.unlockCard(k.id, new Dto.PinTokenReq(pinToken)), r);
+                break;
+            case SET_LOST:
+                handle(a, api.reportLost(k.id, new Dto.PinTokenReq(pinToken)), r);
+                break;
+            default:
+                Dto.CardSettingsReq body = new Dto.CardSettingsReq();
+                if (setting.equals(SET_ONLINE)) body.online = on;
+                if (setting.equals(SET_ATM)) body.atm = on;
+                if (setting.equals(SET_CONTACTLESS)) body.contactless = on;
+                handle(a, api.updateCard(k.id, body), r);
+        }
+    }
+
+    /** Mở thẻ ghi nợ mới (màn 66). */
+    public static void open(Activity a, String key, boolean physical, String pinToken, Result r) {
+        handle(a, Api.get().openCard(new Dto.OpenCardReq(key, physical, pinToken)), r);
+    }
+
+    /** Cấp lại thẻ mới (số thẻ mới) cho thẻ đã báo mất. */
+    public static void reissue(Activity a, String key, String pinToken, Result r) {
+        Dto.Card k = card(key);
+        if (k == null) return;
+        OWNED.remove(key);
+        REVEALED.remove(key);
+        handle(a, Api.get().reissueCard(k.id, new Dto.PinTokenReq(pinToken)), ok -> {
+            if (!ok) OWNED.put(key, k);
+            r.done(ok);
+        });
+    }
+
+    /** Lấy đủ số thẻ (cần pinToken), giữ trong bộ nhớ để hiện lên mặt thẻ. */
+    public static void reveal(Activity a, String key, String pinToken, Result r) {
+        Dto.Card k = card(key);
+        if (k == null) return;
+        Api.call(a, Api.get().revealCard(k.id, new Dto.PinTokenReq(pinToken)), n -> {
+            REVEALED.put(key, n.number);
+            r.done(true);
+        }, e -> {
+            Toast.makeText(a, e.message, Toast.LENGTH_LONG).show();
+            r.done(false);
+        });
+    }
+
+    public static void hideNumber(String key) {
+        REVEALED.remove(key);
+    }
+
+    public static void setCardPin(Activity a, String key, String pin, String pinToken, Result r) {
+        Dto.Card k = card(key);
+        if (k == null) return;
+        Api.call(a, Api.get().setCardPin(k.id, new Dto.CardPinReq(pin, pinToken)), ok -> {
+            k.hasPin = true;
+            r.done(true);
+        }, e -> {
+            Toast.makeText(a, e.message, Toast.LENGTH_LONG).show();
+            r.done(false);
+        });
     }
 
     // ---------------- Hồ sơ thẻ tín dụng (màn 69) ----------------
 
-    /** Lưu hồ sơ: "mã|hạn mức|thời gian gửi". */
-    public static void submitCredit(Context c, String code, long limit, String sentAt) {
-        prefs(c).edit().putString(KEY_CREDIT_APP, code + "|" + limit + "|" + sentAt).apply();
+    public static void submitCredit(Activity a, long income, long limit, String job, Api.Ok<Dto.CreditApplication> ok, Api.Fail fail) {
+        Dto.CreditReq body = new Dto.CreditReq();
+        body.income = income;
+        body.requestedLimit = limit;
+        body.job = job;
+        Api.call(a, Api.get().applyCredit(body), r -> {
+            creditApp = r.application;
+            ok.run(r.application);
+        }, fail);
     }
 
-    /** null nếu chưa gửi hồ sơ, ngược lại {mã, hạn mức, thời gian}. */
+    /** null nếu không có hồ sơ đang chờ duyệt, ngược lại {mã, hạn mức đề nghị, thời gian gửi}. */
     public static String[] creditApplication(Context c) {
-        String s = prefs(c).getString(KEY_CREDIT_APP, "");
-        if (s.isEmpty()) return null;
-        String[] p = s.split("\\|");
-        return p.length == 3 ? p : null;
+        if (creditApp == null || !"pending".equals(creditApp.status)) return null;
+        return new String[]{creditApp.code, String.valueOf(creditApp.requestedLimit), creditApp.createdAt};
+    }
+
+    /** Hồ sơ gần nhất (kể cả đã duyệt / từ chối) để hiện lý do. */
+    public static Dto.CreditApplication lastCreditApplication() {
+        return creditApp;
+    }
+
+    /** Xoá dữ liệu khi đăng xuất. */
+    public static void clear() {
+        OWNED.clear();
+        REVEALED.clear();
+        creditApp = null;
     }
 }

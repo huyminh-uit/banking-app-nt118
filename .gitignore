@@ -23,3 +23,14 @@ Claude outputs/
 # Backend: thư viện cài bằng npm và file cấu hình chứa mật khẩu
 backend/node_modules/
 backend/.env
+
+# Ảnh eKYC / chat người dùng gửi lên server (dữ liệu thật, không đưa lên git)
+backend/uploads/
+
+# Web quản trị: thư viện npm và bản build (VM tự build khi deploy)
+admin-web/node_modules/
+admin-web/dist/
+
+# Cấu hình Firebase của nhóm (gửi riêng cho nhau, không công khai) và khoá service account
+app/google-services.json
+*firebase*key*.json

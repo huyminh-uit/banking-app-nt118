@@ -2,6 +2,12 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Thông báo đẩy (Firebase): lấy 4 giá trị cấu hình trong app/google-services.json nếu có.
+// Không dùng plugin google-services; chưa có file thì app vẫn build, chỉ tắt thông báo đẩy.
+val firebaseJson = file("google-services.json").takeIf { it.exists() }?.readText() ?: ""
+fun firebaseValue(key: String): String =
+    Regex("\"$key\"\\s*:\\s*\"([^\"]+)\"").find(firebaseJson)?.groupValues?.get(1) ?: ""
+
 android {
     namespace = "vn.edu.uit.bankingapp"
     compileSdk {
@@ -20,6 +26,11 @@ android {
         // Địa chỉ API (khai báo trong gradle.properties, đổi 1 chỗ cho cả nhóm)
         val apiBaseUrl = providers.gradleProperty("API_BASE_URL").getOrElse("http://10.0.2.2:3000/api/v1/")
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+
+        buildConfigField("String", "FIREBASE_APP_ID", "\"${firebaseValue("mobilesdk_app_id")}\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"${firebaseValue("current_key")}\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${firebaseValue("project_id")}\"")
+        buildConfigField("String", "FIREBASE_SENDER_ID", "\"${firebaseValue("project_number")}\"")
     }
 
     buildFeatures {
@@ -61,6 +72,9 @@ dependencies {
     implementation(libs.retrofit.gson)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
+
+    // Thông báo đẩy
+    implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)

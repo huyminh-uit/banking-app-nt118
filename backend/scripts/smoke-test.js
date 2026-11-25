@@ -109,7 +109,9 @@ async function main() {
         r = await call('POST', '/transfers', { bankCode: 'BAPP', accountNo: '5566778890', amount: 15000000, pinToken }, minh.accessToken);
         assert(r.status === 403 && r.body.error.code === 'FACE_REQUIRED', 'Trên 10 triệu cần xác thực khuôn mặt');
         pinToken = (await call('POST', '/me/pin/verify', { pin: '135790' }, minh.accessToken)).body.pinToken;
-        r = await call('POST', '/transfers', { bankCode: 'BAPP', accountNo: '5566778890', amount: 99000000, faceVerified: true, pinToken }, minh.accessToken);
+        // faceToken thật do /face/verify cấp sau khi so khớp ảnh; ở đây tự ký để kiểm tra nhánh không đủ số dư
+        const faceToken = require('../src/utils/tokens').signAction({ typ: 'face', uid: String(minh.user.id) }, '5m');
+        r = await call('POST', '/transfers', { bankCode: 'BAPP', accountNo: '5566778890', amount: 99000000, faceToken, pinToken }, minh.accessToken);
         assert(r.status === 400 && r.body.error.code === 'INSUFFICIENT_BALANCE', 'Không đủ số dư');
         pinToken = (await call('POST', '/me/pin/verify', { pin: '135790' }, minh.accessToken)).body.pinToken;
         r = await call('POST', '/transfers', { bankCode: 'BAPP', accountNo: '1029384756', amount: 20000, pinToken }, minh.accessToken);
@@ -192,8 +194,11 @@ async function main() {
         pinToken = (await call('POST', '/me/pin/verify', { pin: '246813' }, fresh.accessToken)).body.pinToken;
         r = await call('POST', '/transfers', { bankCode: 'BAPP', accountNo: '1029384756', amount: 6000000, pinToken }, fresh.accessToken);
         assert(r.status === 400 && r.body.error.code === 'E61', 'Chưa eKYC chỉ chuyển 5 triệu/ngày');
-        r = await call('POST', '/me/ekyc', { idNumber: '079299001111', fullName: 'Nguyễn Văn Test', dob: '01/01/2000', gender: 'Nam', issuedDate: '01/01/2021', address: 'TP.HCM' }, fresh.accessToken);
-        assert(r.body.ekycStatus === 'verified', 'Xác thực CCCD');
+        // eKYC giờ gửi ảnh CCCD + chân dung để nhân viên duyệt (test đầy đủ ở scripts/full-test.js)
+        r = await call('POST', '/me/ekyc', { idNumber: '079299001111', fullName: 'Nguyễn Văn Test', dob: '01/01/2000' }, fresh.accessToken);
+        assert(r.status === 400 && r.body.error.code === 'MISSING_IMAGES', 'eKYC bắt buộc gửi đủ ảnh');
+        r = await call('GET', '/me/ekyc', null, fresh.accessToken);
+        assert(r.status === 200 && r.body.ekycStatus === 'none', 'Xem trạng thái eKYC');
 
         console.log('Quên mật khẩu');
         r = await call('POST', '/auth/otp', { purpose: 'reset_password', phone, email: 'khac@example.com' });

@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
@@ -22,6 +23,7 @@ import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Loans;
 import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Profile;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.model.LoanRequest;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
 import vn.edu.uit.bankingapp.ui.auth.OtpActivity;
@@ -40,7 +42,7 @@ public class LoanConfirmActivity extends AppCompatActivity {
 
     private final ActivityResultLauncher<Intent> otp = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
-                if (r.getResultCode() == RESULT_OK) submit();
+                if (r.getResultCode() == RESULT_OK) submit(OtpActivity.token(r.getData()));
             });
 
     @Override
@@ -113,11 +115,21 @@ public class LoanConfirmActivity extends AppCompatActivity {
         parent.addView(line, lp);
     }
 
+    private void submit(String verifyToken) {
+        MaterialButton btn = findViewById(R.id.btnNext);
+        btn.setEnabled(false);
+        btn.setText("Đang gửi hồ sơ…");
+        Loans.submit(this, req, verifyToken, this::sent, e -> {
+            btn.setEnabled(true);
+            btn.setText("Ký hợp đồng & gửi hồ sơ");
+            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show();
+        });
+    }
+
     /** Màn 77: đã gửi hồ sơ vay. */
-    private void submit() {
-        String code = Loans.newCode("VAY");
+    private void sent(Dto.Loan loan) {
+        String code = loan.code;
         String now = new SimpleDateFormat("HH:mm · dd/MM/yyyy", Ui.VI).format(new Date());
-        Loans.submit(this, code, req.type, req.amount, req.months, now);
 
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.icon = ResultActivity.ICON_PENDING;

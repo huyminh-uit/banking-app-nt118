@@ -169,3 +169,188 @@ CREATE TABLE IF NOT EXISTS bills (
     paid_at       TIMESTAMPTZ,
     UNIQUE (service, customer_code, period)
 );
+
+-- =====================================================================
+-- Phần bổ sung cuối kỳ: thẻ, vay, ví, eKYC, khuôn mặt, chat, thông báo đẩy, nhân viên
+-- (chạy lại nhiều lần không sao: IF NOT EXISTS / ADD COLUMN IF NOT EXISTS)
+-- =====================================================================
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS face_descriptor REAL[];          -- vector khuôn mặt mẫu (từ ảnh eKYC)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS lock_reason VARCHAR(200);
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pushed_at TIMESTAMPTZ;   -- đã gửi thông báo đẩy (FCM)
+UPDATE notifications SET pushed_at = created_at WHERE pushed_at IS NULL AND created_at < now() - interval '1 minute';
+CREATE INDEX IF NOT EXISTS idx_notif_push ON notifications(id) WHERE pushed_at IS NULL;
+
+-- Mã BIN theo chuẩn VietQR/NAPAS để đọc mã QR của ngân hàng khác
+ALTER TABLE banks ADD COLUMN IF NOT EXISTS bin VARCHAR(6);
+UPDATE banks SET bin = CASE code
+    WHEN 'BAPP' THEN '970499' WHEN 'VCB' THEN '970436' WHEN 'BIDV' THEN '970418' WHEN 'CTG' THEN '970415'
+    WHEN 'TCB' THEN '970407' WHEN 'MB' THEN '970422' WHEN 'ACB' THEN '970416' WHEN 'VPB' THEN '970432'
+    WHEN 'TPB' THEN '970423' ELSE bin END
+WHERE bin IS NULL;
+
+-- Thẻ ngân hàng
+CREATE TABLE IF NOT EXISTS cards (
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    account_id    BIGINT       NOT NULL REFERENCES accounts(id),
+    product       VARCHAR(10)  NOT NULL,                 -- napas | visa | platinum
+    number        VARCHAR(16)  NOT NULL UNIQUE,
+    cvv           VARCHAR(3)   NOT NULL,
+    expiry        VARCHAR(5)   NOT NULL,                 -- MM/YY
+    physical      BOOLEAN      NOT NULL DEFAULT true,
+    status        VARCHAR(10)  NOT NULL DEFAULT 'active', -- active | locked | lost | closed
+    locked_by     VARCHAR(10),                           -- user | bank
+    online_pay    BOOLEAN      NOT NULL DEFAULT true,
+    atm           BOOLEAN      NOT NULL DEFAULT true,
+    contactless   BOOLEAN      NOT NULL DEFAULT true,
+    pin_hash      VARCHAR(100),
+    credit_limit  BIGINT       NOT NULL DEFAULT 0,
+    credit_used   BIGINT       NOT NULL DEFAULT 0 CHECK (credit_used >= 0),
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_cards_user ON cards(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cards_one_per_product ON cards(user_id, product) WHERE status <> 'closed';
+
+-- Hồ sơ mở thẻ tín dụng (nhân viên duyệt)
+CREATE TABLE IF NOT EXISTS credit_applications (
+    id              BIGSERIAL PRIMARY KEY,
+    code            VARCHAR(20)  NOT NULL UNIQUE,
+    user_id         BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    income          BIGINT       NOT NULL,
+    income_source   VARCHAR(60),
+    job             VARCHAR(100),
+    requested_limit BIGINT       NOT NULL,
+    approved_limit  BIGINT,
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending', -- pending | approved | rejected
+    reason          VARCHAR(300),
+    card_id         BIGINT REFERENCES cards(id),
+    reviewed_by     BIGINT,
+    reviewed_at     TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_credit_app_user ON credit_applications(user_id, created_at DESC);
+
+-- Khoản vay (hồ sơ → duyệt → giải ngân → trả nợ)
+CREATE TABLE IF NOT EXISTS loans (
+    id            BIGSERIAL PRIMARY KEY,
+    code          VARCHAR(20)  NOT NULL UNIQUE,
+    user_id       BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product       VARCHAR(10)  NOT NULL,                 -- consumer | business
+    amount        BIGINT       NOT NULL CHECK (amount > 0),
+    months        INT          NOT NULL CHECK (months > 0),
+    rate          NUMERIC(4,2) NOT NULL,                 -- %/năm
+    method        VARCHAR(10)  NOT NULL DEFAULT 'declining', -- declining (dư nợ giảm dần) | equal (trả đều)
+    purpose       VARCHAR(200),
+    income        BIGINT,
+    income_source VARCHAR(60),
+    collateral    VARCHAR(100),                          -- mã sổ tiết kiệm thế chấp (nếu có)
+    business      JSONB,                                 -- thông tin hộ kinh doanh
+    status        VARCHAR(10)  NOT NULL DEFAULT 'pending', -- pending | active | closed | rejected | cancelled
+    reason        VARCHAR(300),
+    first_due     DATE,
+    paid_periods  INT          NOT NULL DEFAULT 0,
+    paid_principal BIGINT      NOT NULL DEFAULT 0,
+    paid_interest BIGINT       NOT NULL DEFAULT 0,
+    auto_debit    BOOLEAN      NOT NULL DEFAULT true,
+    reviewed_by   BIGINT,
+    reviewed_at   TIMESTAMPTZ,
+    disbursed_at  TIMESTAMPTZ,
+    closed_at     TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_loans_user ON loans(user_id, created_at DESC);
+
+-- Liên kết ví điện tử
+CREATE TABLE IF NOT EXISTS wallet_links (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    wallet       VARCHAR(12)  NOT NULL,                  -- momo | zalopay | vnpay | shopeepay | cake | viettel
+    wallet_phone VARCHAR(10)  NOT NULL,
+    daily_limit  BIGINT       NOT NULL DEFAULT 5000000,
+    enabled      BOOLEAN      NOT NULL DEFAULT true,
+    status       VARCHAR(10)  NOT NULL DEFAULT 'linked', -- linked | unlinked
+    linked_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    unlinked_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_one_link ON wallet_links(user_id, wallet) WHERE status = 'linked';
+
+-- Hồ sơ eKYC (ảnh CCCD + chân dung), nhân viên duyệt
+CREATE TABLE IF NOT EXISTS ekyc_requests (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id_number    VARCHAR(12)  NOT NULL,
+    full_name    VARCHAR(100) NOT NULL,
+    dob          DATE         NOT NULL,
+    gender       VARCHAR(10),
+    id_issued    DATE,
+    address      VARCHAR(200),
+    front_path   VARCHAR(200) NOT NULL,
+    back_path    VARCHAR(200) NOT NULL,
+    selfie_path  VARCHAR(200) NOT NULL,
+    face_descriptor REAL[],
+    face_check   VARCHAR(10),                            -- ok | no_face (máy tự kiểm tra ảnh chân dung)
+    status       VARCHAR(10)  NOT NULL DEFAULT 'pending', -- pending | approved | rejected
+    reason       VARCHAR(300),
+    reviewed_by  BIGINT,
+    reviewed_at  TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ekyc_status ON ekyc_requests(status, created_at);
+
+-- Chat với nhân viên hỗ trợ
+CREATE TABLE IF NOT EXISTS chat_threads (
+    user_id          BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    status           VARCHAR(10)  NOT NULL DEFAULT 'open',  -- open | closed
+    staff_id         BIGINT,
+    last_message_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    unread_staff     INT          NOT NULL DEFAULT 0,
+    unread_user      INT          NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id          BIGSERIAL PRIMARY KEY,
+    user_id     BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sender      VARCHAR(6)   NOT NULL,                    -- user | staff | system
+    staff_id    BIGINT,
+    staff_name  VARCHAR(60),
+    body        VARCHAR(1000) NOT NULL,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_messages(user_id, id);
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS image_path VARCHAR(200);   -- ảnh khách gửi (không công khai)
+
+-- Thiết bị nhận thông báo đẩy (Firebase Cloud Messaging)
+CREATE TABLE IF NOT EXISTS device_tokens (
+    token       VARCHAR(300) PRIMARY KEY,
+    user_id     BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_id  UUID,
+    platform    VARCHAR(10)  NOT NULL DEFAULT 'android',
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_device_user ON device_tokens(user_id);
+
+-- Nhân viên ngân hàng (đăng nhập web admin) và nhật ký thao tác
+CREATE TABLE IF NOT EXISTS staff (
+    id            BIGSERIAL PRIMARY KEY,
+    username      VARCHAR(30)  NOT NULL UNIQUE,
+    full_name     VARCHAR(100) NOT NULL,
+    role          VARCHAR(10)  NOT NULL DEFAULT 'staff',  -- admin | staff
+    password_hash VARCHAR(100) NOT NULL,
+    active        BOOLEAN      NOT NULL DEFAULT true,
+    login_failed  INT          NOT NULL DEFAULT 0,
+    locked_until  TIMESTAMPTZ,
+    last_login_at TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id          BIGSERIAL PRIMARY KEY,
+    staff_id    BIGINT REFERENCES staff(id),
+    staff_name  VARCHAR(100),
+    action      VARCHAR(40)  NOT NULL,
+    target      VARCHAR(60),
+    detail      VARCHAR(500),
+    ip          VARCHAR(45),
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at DESC);

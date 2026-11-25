@@ -1,0 +1,55 @@
+import React, { useState } from 'react';
+import { api } from '../api.js';
+import { Card, Button, ErrorBox, Confirm, toast } from '../ui.jsx';
+
+export default function Broadcast() {
+    const [title, setTitle] = useState('');
+    const [body, setBody] = useState('');
+    const [type, setType] = useState('promo');
+    const [confirm, setConfirm] = useState(false);
+    const [error, setError] = useState(null);
+    return (
+        <div className="grid-2">
+            <Card title="Gửi thông báo tới khách hàng">
+                <ErrorBox error={error} />
+                <label className="field">
+                    <span>Loại thông báo</span>
+                    <select value={type} onChange={(e) => setType(e.target.value)}>
+                        <option value="promo">Khuyến mãi / ưu đãi</option>
+                        <option value="system">Thông báo hệ thống (bảo trì, cảnh báo lừa đảo…)</option>
+                    </select>
+                </label>
+                <label className="field">
+                    <span>Tiêu đề ({title.length}/100)</span>
+                    <input value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} placeholder="VD: Hoàn tiền 5% khi thanh toán hoá đơn" />
+                </label>
+                <label className="field">
+                    <span>Nội dung ({body.length}/300)</span>
+                    <textarea rows={4} value={body} maxLength={300} onChange={(e) => setBody(e.target.value)} />
+                </label>
+                <Button kind="primary" disabled={!title.trim() || !body.trim()} onClick={() => { setError(null); setConfirm(true); }}>Gửi cho tất cả khách hàng</Button>
+            </Card>
+            <Card title="Xem trước trên điện thoại">
+                <div className="phone-preview">
+                    <div className="notif">
+                        <div className="notif-app"><span className="logo logo-sm">B</span> Banking App · bây giờ</div>
+                        <b>{title || 'Tiêu đề thông báo'}</b>
+                        <p>{body || 'Nội dung thông báo hiển thị ở đây.'}</p>
+                    </div>
+                </div>
+                <p className="muted small">Thông báo xuất hiện trong mục Thông báo của app và được đẩy về điện thoại (nếu khách bật thông báo).</p>
+            </Card>
+            {confirm && <Confirm title="Gửi thông báo" message="Thông báo sẽ gửi tới mọi khách hàng đang hoạt động và không thu hồi được. Tiếp tục?" confirmText="Gửi ngay"
+                onClose={() => setConfirm(false)} onConfirm={async () => {
+                    try {
+                        const r = await api('/notifications/broadcast', { method: 'POST', body: { title, body, type } });
+                        toast(`Đã gửi tới ${r.sent} khách hàng`);
+                        setTitle('');
+                        setBody('');
+                    } catch (e) {
+                        setError(e);
+                    }
+                }} />}
+        </div>
+    );
+}

@@ -44,6 +44,7 @@ public class ConfirmTransferActivity extends AppCompatActivity {
     private TransferRequest req;
     private boolean needFace;
     private String pinToken;
+    private String faceToken;
     private String idempotencyKey;
     private MaterialButton btnConfirm;
 
@@ -51,6 +52,7 @@ public class ConfirmTransferActivity extends AppCompatActivity {
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK) {
                     req.faceVerified = true;
+                    faceToken = FaceVerifyActivity.faceToken(result.getData());
                     submit();
                 } else {
                     Toast.makeText(this, "Chưa xác thực khuôn mặt, giao dịch chưa được thực hiện",
@@ -158,6 +160,7 @@ public class ConfirmTransferActivity extends AppCompatActivity {
         body.note = req.note;
         body.faceVerified = req.faceVerified;
         body.pinToken = pinToken;
+        body.faceToken = faceToken;
         body.idempotencyKey = idempotencyKey;
 
         setBusy(true);

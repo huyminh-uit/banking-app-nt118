@@ -1,0 +1,24 @@
+import React from 'react';
+
+// Bộ icon nét mảnh (SVG tự vẽ, không dùng thư viện ngoài)
+const P = {
+    dashboard: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z',
+    users: 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4zm8 0c-.3 0-.7 0-1.1.1 1.2.9 2.1 2.1 2.1 3.9v2h7v-2c0-2.7-5.3-4-8-4z',
+    id: 'M2 5h20v14H2V5zm2 2v10h16V7H4zm2 2h5v2H6V9zm0 3h8v2H6v-2zm10-3h2v5h-2V9z',
+    loan: 'M12 2 2 7v2h20V7L12 2zM4 11v7h3v-7H4zm6.5 0v7h3v-7h-3zM17 11v7h3v-7h-3zM2 20h20v2H2v-2z',
+    card: 'M2 5h20v14H2V5zm2 2v2h16V7H4zm0 5v5h16v-5H4zm2 2h5v1.5H6V14z',
+    swap: 'M7 7h11l-3-3 1.4-1.4L22 8l-5.6 5.4L15 12l3-3H7V7zm10 10H6l3 3-1.4 1.4L2 16l5.6-5.4L9 12l-3 3h11v2z',
+    chat: 'M4 4h16v12H7l-3 3V4zm2 2v8.2L6.2 14H18V6H6zm2 2h8v2H8V8zm0 3h5v2H8v-2z',
+    bell: 'M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5-6.7V3h-4v1.3A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2z',
+    shield: 'M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3zm-1 14-4-4 1.4-1.4L11 13.2l4.6-4.6L17 10l-6 6z',
+    logout: 'M10 17l1.4-1.4L8.8 13H20v-2H8.8l2.6-2.6L10 7l-5 5 5 5zM4 3h8v2H4v14h8v2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+    search: 'M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z'
+};
+
+export default function Icon({ name, size = 18 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+            <path d={P[name] || P.dashboard} />
+        </svg>
+    );
+}

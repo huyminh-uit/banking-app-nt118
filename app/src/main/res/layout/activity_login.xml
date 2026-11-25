@@ -249,29 +249,6 @@
             </LinearLayout>
 
             <LinearLayout
-                android:id="@+id/linkLanguage"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                android:padding="6dp">
-                <ImageView
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:src="@drawable/ic_language" />
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="@font/be_vietnam_pro"
-                    android:id="@+id/tvLanguage"
-                    android:text="Tiếng Việt"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <LinearLayout
                 android:id="@+id/linkTerms"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"

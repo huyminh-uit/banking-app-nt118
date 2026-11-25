@@ -1,5 +1,6 @@
 package vn.edu.uit.bankingapp.ui.auth;
 
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.os.Handler;
@@ -25,17 +26,29 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.ApiError;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.ui.FaceCheck;
+import vn.edu.uit.bankingapp.utils.Images;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
  * Màn 92: đăng nhập bằng khuôn mặt (bảng trượt từ dưới lên màn đăng nhập).
- * Camera trước + ML Kit kiểm tra người thật (nhìn thẳng, chớp mắt), đạt thì đăng nhập bằng phiên đã lưu trên máy.
+ * Camera trước + ML Kit kiểm tra người thật (nhìn thẳng, chớp mắt), đạt thì chụp 1 ảnh gửi server cùng refresh token
+ * của máy này; server so với khuôn mặt mẫu của chủ tài khoản rồi mới cấp phiên đăng nhập.
  */
 public class FaceLoginSheet {
 
-    public static void show(AppCompatActivity activity, Runnable onSuccess) {
-        new FaceLoginSheet(activity, onSuccess);
+    /** Kết quả đăng nhập bằng khuôn mặt. */
+    public interface Listener {
+        void onSession(Dto.Session s);
+
+        void onError(ApiError e);
+    }
+
+    public static void show(AppCompatActivity activity, String refreshToken, Listener listener) {
+        new FaceLoginSheet(activity, refreshToken, listener);
     }
 
     private final AppCompatActivity activity;
@@ -45,7 +58,7 @@ public class FaceLoginSheet {
     private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
     private FaceCheck check;
 
-    private FaceLoginSheet(AppCompatActivity activity, Runnable onSuccess) {
+    private FaceLoginSheet(AppCompatActivity activity, String refreshToken, Listener listener) {
         this.activity = activity;
 
         View view = LayoutInflater.from(activity).inflate(R.layout.sheet_face_login, null);
@@ -86,9 +99,25 @@ public class FaceLoginSheet {
             @Override
             public void onPassed() {
                 tvStatus.setTextColor(Ui.color(activity, R.color.success));
+                // Đợi mắt mở lại sau cái chớp rồi chụp 1 khung hình gửi server đối chiếu
                 handler.postDelayed(() -> {
-                    dialog.dismiss();
-                    onSuccess.run();
+                    if (!dialog.isShowing()) return;
+                    Bitmap frame = preview.getBitmap();
+                    if (provider != null) provider.unbindAll();
+                    if (frame == null) {
+                        tvStatus.setTextColor(Ui.color(activity, R.color.danger));
+                        tvStatus.setText("Không chụp được ảnh, vui lòng thử lại");
+                        return;
+                    }
+                    tvStatus.setText("Đang đối chiếu khuôn mặt…");
+                    Api.call(activity, Api.get().faceLogin(Images.text(refreshToken), Images.part("image", Images.jpeg(frame, 720))),
+                            s -> {
+                                dialog.dismiss();
+                                listener.onSession(s);
+                            }, e -> {
+                                dialog.dismiss();
+                                listener.onError(e);
+                            });
                 }, 500);
             }
         });

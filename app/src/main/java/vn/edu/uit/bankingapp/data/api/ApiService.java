@@ -1,11 +1,20 @@
 package vn.edu.uit.bankingapp.data.api;
 
 import java.util.List;
+import java.util.Map;
+
+import okhttp3.MultipartBody;
+import okhttp3.RequestBody;
+import okhttp3.ResponseBody;
 
 import retrofit2.Call;
 import retrofit2.http.Body;
 import retrofit2.http.DELETE;
 import retrofit2.http.GET;
+import retrofit2.http.HTTP;
+import retrofit2.http.Multipart;
+import retrofit2.http.Part;
+import retrofit2.http.PartMap;
 import retrofit2.http.Header;
 import retrofit2.http.PATCH;
 import retrofit2.http.POST;
@@ -77,8 +86,20 @@ public interface ApiService {
     @DELETE("me/sessions/{id}")
     Call<Dto.Ok> revokeSession(@Path("id") String id);
 
+    /** Gửi hồ sơ eKYC: ảnh CCCD 2 mặt + chân dung, chờ nhân viên duyệt. */
+    @Multipart
     @POST("me/ekyc")
-    Call<Dto.Profile> submitEkyc(@Body Dto.EkycReq body);
+    Call<Dto.EkycStatus> submitEkyc(@PartMap Map<String, RequestBody> fields, @Part MultipartBody.Part front,
+                                    @Part MultipartBody.Part back, @Part MultipartBody.Part selfie);
+
+    @GET("me/ekyc")
+    Call<Dto.EkycStatus> ekycStatus();
+
+    @POST("me/devices")
+    Call<Dto.Ok> registerDevice(@Body Dto.DeviceReq body);
+
+    @HTTP(method = "DELETE", path = "me/devices", hasBody = true)
+    Call<Dto.Ok> unregisterDevice(@Body Dto.DeviceReq body);
 
     // ---------- Home ----------
     @GET("home")
@@ -158,4 +179,103 @@ public interface ApiService {
 
     @POST("insights/ask")
     Call<Dto.Answer> ask(@Body Dto.Question body);
+
+    // ---------- Khuôn mặt (so khớp với ảnh eKYC ở server) ----------
+    @Multipart
+    @POST("face/verify")
+    Call<Dto.FaceToken> verifyFace(@Part MultipartBody.Part image);
+
+    @Multipart
+    @POST("auth/face-login")
+    Call<Dto.Session> faceLogin(@Part("refreshToken") RequestBody refreshToken, @Part MultipartBody.Part image);
+
+    // ---------- Thẻ ----------
+    @GET("cards")
+    Call<Dto.CardList> cards();
+
+    @POST("cards")
+    Call<Dto.CardRes> openCard(@Body Dto.OpenCardReq body);
+
+    @POST("cards/{id}/reveal")
+    Call<Dto.CardNumber> revealCard(@Path("id") long id, @Body Dto.PinTokenReq body);
+
+    @PATCH("cards/{id}")
+    Call<Dto.CardRes> updateCard(@Path("id") long id, @Body Dto.CardSettingsReq body);
+
+    @POST("cards/{id}/lock")
+    Call<Dto.CardRes> lockCard(@Path("id") long id, @Body Dto.Ok empty);
+
+    @POST("cards/{id}/unlock")
+    Call<Dto.CardRes> unlockCard(@Path("id") long id, @Body Dto.PinTokenReq body);
+
+    @POST("cards/{id}/report-lost")
+    Call<Dto.CardRes> reportLost(@Path("id") long id, @Body Dto.PinTokenReq body);
+
+    @POST("cards/{id}/reissue")
+    Call<Dto.CardRes> reissueCard(@Path("id") long id, @Body Dto.PinTokenReq body);
+
+    @PUT("cards/{id}/pin")
+    Call<Dto.Ok> setCardPin(@Path("id") long id, @Body Dto.CardPinReq body);
+
+    @POST("cards/credit-applications")
+    Call<Dto.CreditRes> applyCredit(@Body Dto.CreditReq body);
+
+    // ---------- Vay ----------
+    @GET("loans")
+    Call<Dto.LoanList> loans();
+
+    @GET("loans/{code}")
+    Call<Dto.Loan> loan(@Path("code") String code);
+
+    @POST("loans")
+    Call<Dto.Loan> applyLoan(@Body Dto.LoanReq body);
+
+    @POST("loans/{code}/pay")
+    Call<Dto.Loan> payLoan(@Path("code") String code, @Body Dto.PinTokenReq body);
+
+    @POST("loans/{code}/settle")
+    Call<Dto.Loan> settleLoan(@Path("code") String code, @Body Dto.PinTokenReq body);
+
+    @PATCH("loans/{code}")
+    Call<Dto.Loan> setAutoDebit(@Path("code") String code, @Body Dto.AutoDebitReq body);
+
+    @POST("loans/{code}/cancel")
+    Call<Dto.Loan> cancelLoan(@Path("code") String code, @Body Dto.Ok empty);
+
+    // ---------- Ví điện tử ----------
+    @GET("wallets")
+    Call<Dto.WalletInfo> wallets();
+
+    @POST("wallets")
+    Call<Dto.WalletLinkRes> linkWallet(@Body Dto.LinkWalletReq body);
+
+    @PATCH("wallets/{wallet}")
+    Call<Dto.WalletLinkRes> updateWallet(@Path("wallet") String wallet, @Body Dto.WalletUpdateReq body);
+
+    @DELETE("wallets/{wallet}")
+    Call<Dto.Ok> unlinkWallet(@Path("wallet") String wallet);
+
+    @POST("wallets/{wallet}/topup")
+    Call<Dto.TxResult> walletTopup(@Path("wallet") String wallet, @Body Dto.AmountPinReq body);
+
+    @POST("wallets/{wallet}/withdraw")
+    Call<Dto.TxResult> walletWithdraw(@Path("wallet") String wallet, @Body Dto.AmountPinReq body);
+
+    // ---------- Chat với nhân viên ----------
+    @GET("chat/messages")
+    Call<Dto.ChatPage> chatMessages(@Query("after") long after);
+
+    @POST("chat/messages")
+    Call<Dto.ChatMessage> sendChat(@Body Dto.ChatReq body);
+
+    @Multipart
+    @POST("chat/images")
+    Call<Dto.ChatMessage> sendChatImage(@Part MultipartBody.Part image);
+
+    @GET("chat/messages/{id}/image")
+    Call<ResponseBody> chatImage(@Path("id") long id);
+
+    // ---------- Ngân hàng ----------
+    @GET("banks")
+    Call<List<Dto.Bank>> banks();
 }

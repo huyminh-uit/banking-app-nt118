@@ -1,12 +1,16 @@
 package vn.edu.uit.bankingapp.ui.support;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
@@ -18,33 +22,51 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import retrofit2.Call;
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.Images;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
- * Màn 50: chat với nhân viên hỗ trợ.
- * Chưa có máy chủ chat nên câu trả lời của nhân viên là kịch bản mẫu theo từ khoá.
+ * Màn 50: chat với nhân viên hỗ trợ (nhân viên trả lời trên web quản trị).
+ * Khi đang mở màn hình thì cứ vài giây hỏi server tin nhắn mới; đóng màn hình thì có thông báo đẩy.
  */
 public class ChatActivity extends AppCompatActivity {
 
-    private static final String[] QUICK = {"Giao dịch chưa đến", "Quên mã PIN", "Gửi biên lai", "Cảm ơn bạn"};
+    private static final String[] QUICK = {"Giao dịch chưa đến", "Quên mã PIN", "Tăng hạn mức", "Cảm ơn bạn"};
+    private static final long POLL_MS = 4000;
+    /** Tin nhắn gửi kèm giao dịch: "Nhờ kiểm tra giao dịch FT26...: ..." */
+    private static final Pattern TX = Pattern.compile("^Nhờ kiểm tra giao dịch (\\S+):");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Set<Long> shown = new HashSet<>();
+    private final Runnable poll = this::load;
     private ChatUi chat;
     private EditText edtMessage;
+    private long lastId = 0;
+    private String lastDay = "";
+    private Call<Dto.ChatPage> pending;
+    private static boolean visible;
+
+    /** Màn chat đang hiện (thông báo đẩy về chat thì không cần hiện nữa). */
+    public static boolean isVisible() {
+        return visible;
+    }
 
     private final ActivityResultLauncher<PickVisualMediaRequest> pickImage = registerForActivityResult(
             new ActivityResultContracts.PickVisualMedia(), uri -> {
-                if (uri == null) return;
-                chat.image(uri);
-                reply("Dạ em đã nhận được ảnh, em đang kiểm tra giúp anh ạ.");
+                if (uri != null) sendImage(uri);
             });
 
     @Override
@@ -54,13 +76,12 @@ public class ChatActivity extends AppCompatActivity {
         setContentView(R.layout.activity_chat);
         Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.topBar), findViewById(R.id.bottomBar));
 
-        ((TextView) findViewById(R.id.tvAvatar)).setText("L");
-        ((TextView) findViewById(R.id.tvName)).setText("Lan · Nhân viên hỗ trợ");
-        ((TextView) findViewById(R.id.tvStatus)).setText("Đang trực tuyến");
+        setHeader(null);
+        ((TextView) findViewById(R.id.tvStatus)).setText("Phản hồi trong ít phút · 8:00–22:00");
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         findViewById(R.id.btnCall).setOnClickListener(v -> Support.call(this));
 
-        chat = new ChatUi(this, findViewById(R.id.messages), findViewById(R.id.scroll), "L");
+        chat = new ChatUi(this, findViewById(R.id.messages), findViewById(R.id.scroll), "H");
         edtMessage = findViewById(R.id.edtMessage);
         edtMessage.setHint("Nhập tin nhắn…");
 
@@ -86,49 +107,119 @@ public class ChatActivity extends AppCompatActivity {
         findViewById(R.id.btnAttach).setOnClickListener(v -> pickTransaction());
         findViewById(R.id.btnImage).setOnClickListener(v -> pickImage.launch(new PickVisualMediaRequest.Builder()
                 .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build()));
+    }
 
-        chat.system("Hôm nay, " + new SimpleDateFormat("dd/MM", Ui.VI).format(new Date()));
-        chat.system("Bạn đã được kết nối với nhân viên hỗ trợ");
-        reply("Chào anh Minh, em là Lan – nhân viên hỗ trợ của Banking App. Em có thể giúp gì cho anh ạ?");
+    @Override
+    protected void onResume() {
+        super.onResume();
+        visible = true;
+        load();
+    }
+
+    @Override
+    protected void onPause() {
+        visible = false;
+        handler.removeCallbacks(poll);
+        if (pending != null) pending.cancel();
+        super.onPause();
+    }
+
+    /** Tên nhân viên đang hỗ trợ (null = chưa có ai nhận). */
+    private void setHeader(String staffName) {
+        String name = staffName == null || staffName.isEmpty() ? null : staffName;
+        ((TextView) findViewById(R.id.tvAvatar)).setText(name == null ? "H" : name.substring(0, 1).toUpperCase(Ui.VI));
+        ((TextView) findViewById(R.id.tvName)).setText(name == null ? "Hỗ trợ khách hàng" : name + " · Nhân viên hỗ trợ");
+    }
+
+    /** Lấy tin nhắn mới hơn lastId rồi hẹn lần hỏi tiếp theo. */
+    private void load() {
+        handler.removeCallbacks(poll);
+        if (pending != null) pending.cancel();
+        pending = Api.get().chatMessages(lastId);
+        Api.call(this, pending, page -> {
+            if (page.items != null) for (Dto.ChatMessage m : page.items) show(m);
+            ((TextView) findViewById(R.id.tvStatus)).setText("closed".equals(page.status)
+                    ? "Đã kết thúc · nhắn tin để mở lại" : "Phản hồi trong ít phút · 8:00–22:00");
+            handler.postDelayed(poll, POLL_MS);
+        }, e -> handler.postDelayed(poll, POLL_MS * 2));
+    }
+
+    private void show(Dto.ChatMessage m) {
+        if (!shown.add(m.id)) return;
+        lastId = Math.max(lastId, m.id);
+        String day = Format.dateTime(m.createdAt);
+        day = day.length() > 8 ? day.substring(8) : day;   // "10:05 · 12/11/2026" -> "12/11/2026"
+        if (!day.equals(lastDay)) {
+            lastDay = day;
+            chat.system(day);
+        }
+        if ("system".equals(m.sender)) {
+            chat.system(m.body);
+        } else if ("staff".equals(m.sender)) {
+            setHeader(m.staffName);
+            chat.bot(m.body);
+        } else if (m.hasImage) {
+            ImageView iv = chat.imageBox();
+            Api.call(this, Api.get().chatImage(m.id), body -> {
+                try {
+                    Bitmap bmp = BitmapFactory.decodeStream(body.byteStream());
+                    if (bmp != null) iv.setImageBitmap(bmp);
+                } catch (Exception ignored) {
+                    // ảnh lỗi thì để ô trống
+                }
+                chat.scrollEnd();
+            }, e -> { });
+        } else {
+            Transaction t = findTransaction(m.body);
+            if (t != null) chat.transaction(t);
+            else chat.user(m.body);
+        }
+    }
+
+    private Transaction findTransaction(String body) {
+        Matcher mt = TX.matcher(body == null ? "" : body);
+        if (!mt.find()) return null;
+        for (Transaction t : AccountStore.recent()) if (mt.group(1).equals(t.code)) return t;
+        return null;
     }
 
     private void send(String raw) {
         String text = raw.trim();
         if (text.isEmpty()) return;
-        chat.user(text);
         edtMessage.setText("");
-        reply(answer(text));
+        Api.call(this, Api.get().sendChat(new Dto.ChatReq(text)), this::show, e -> {
+            if (edtMessage.length() == 0) edtMessage.setText(text);
+            Toast.makeText(this, "Chưa gửi được: " + e.message, Toast.LENGTH_LONG).show();
+        });
     }
 
-    /** Câu trả lời mẫu của nhân viên theo từ khoá. */
-    private String answer(String text) {
-        String s = Ui.norm(text);
-        if (s.contains("chua nhan") || s.contains("chua den") || s.contains("chua toi"))
-            return "Dạ anh bấm dấu + bên dưới để gửi giúp em giao dịch đó, em kiểm tra ngay nhé.";
-        if (s.contains("pin"))
-            return "Anh vào Cá nhân → Đổi mã PIN để đặt mã mới. Nếu quên mã hiện tại, anh gọi 1900 1234 "
-                    + "để được xác thực và cấp lại ạ.";
-        if (s.contains("bien lai"))
-            return "Dạ anh vào Lịch sử, chọn giao dịch rồi bấm Chia sẻ để gửi biên lai cho em nhé.";
-        if (s.contains("cam on"))
-            return "Dạ không có gì ạ. Chúc anh một ngày tốt lành!";
-        if (s.contains("han muc"))
-            return "Anh vào Cá nhân → Hạn mức chuyển tiền để điều chỉnh, tối đa 500 triệu/ngày ạ.";
-        return "Dạ em đã ghi nhận. Anh mô tả thêm giúp em để em hỗ trợ nhanh hơn ạ.";
+    private void sendImage(Uri uri) {
+        Toast.makeText(this, "Đang gửi ảnh…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            byte[] jpeg = Images.jpeg(this, uri, 1280);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (jpeg == null) {
+                    Toast.makeText(this, "Không đọc được ảnh này", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Api.call(this, Api.get().sendChatImage(Images.part("image", jpeg)), m -> {
+                    if (shown.add(m.id)) {
+                        lastId = Math.max(lastId, m.id);
+                        chat.image(uri);
+                    }
+                }, e -> Toast.makeText(this, "Chưa gửi được ảnh: " + e.message, Toast.LENGTH_LONG).show());
+            });
+        }).start();
     }
 
-    /** Hiện "đang gõ" một lúc rồi trả lời. */
-    private void reply(String text) {
-        View typing = chat.typing();
-        handler.postDelayed(() -> {
-            chat.remove(typing);
-            chat.bot(text);
-        }, 1300);
-    }
-
-    /** Dấu +: chọn một giao dịch để gửi cho nhân viên. */
+    /** Dấu +: chọn một giao dịch gần đây để nhờ nhân viên kiểm tra. */
     private void pickTransaction() {
         List<Transaction> list = AccountStore.recent();
+        if (list.isEmpty()) {
+            Toast.makeText(this, "Chưa có giao dịch nào", Toast.LENGTH_SHORT).show();
+            return;
+        }
         String[] items = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
             Transaction t = list.get(i);
@@ -138,10 +229,8 @@ public class ChatActivity extends AppCompatActivity {
                 .setTitle("Gửi giao dịch")
                 .setItems(items, (d, which) -> {
                     Transaction t = list.get(which);
-                    chat.transaction(t);
-                    reply("Em kiểm tra rồi ạ, giao dịch " + Format.money(t.amount) + " VND "
-                            + (t.isIn() ? "từ " : "đến ") + t.title() + " đã thành công lúc "
-                            + t.fullTime() + ". Anh nhờ người nhận kiểm tra lại giúp em nhé.");
+                    send("Nhờ kiểm tra giao dịch " + t.code + ": " + Format.signedMoney(t.amount, t.isIn()) + " VND · "
+                            + t.title() + " · " + t.fullTime());
                 })
                 .show();
     }

@@ -1,7 +1,10 @@
 package vn.edu.uit.bankingapp.ui.wallet;
 
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.View;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -21,8 +24,10 @@ import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Wallets;
 import vn.edu.uit.bankingapp.ui.NoticeDialog;
+import vn.edu.uit.bankingapp.ui.ResultActivity;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.MoneyInput;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /** Màn 88: ví đã liên kết; màn 90: hộp thoại huỷ liên kết. */
@@ -40,7 +45,7 @@ public class LinkedWalletsActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        render();
+        Wallets.refresh(this, this::render);
     }
 
     private void render() {
@@ -59,15 +64,16 @@ public class LinkedWalletsActivity extends AppCompatActivity {
         List<Wallets.Tx> list = Wallets.transactions(this);
         for (Wallets.Tx t : list) {
             View row = getLayoutInflater().inflate(R.layout.item_account_row, txs, false);
-            row.findViewById(R.id.iconBox).setBackgroundTintList(Ui.tint(this, R.color.danger_soft));
+            int fg = t.in ? R.color.success : R.color.danger;
+            row.findViewById(R.id.iconBox).setBackgroundTintList(Ui.tint(this, t.in ? R.color.success_soft : R.color.danger_soft));
             ImageView iv = row.findViewById(R.id.ivIcon);
-            iv.setImageResource(R.drawable.ic_arrow_out);
-            ImageViewCompat.setImageTintList(iv, Ui.tint(this, R.color.danger));
+            iv.setImageResource(t.in ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
+            ImageViewCompat.setImageTintList(iv, Ui.tint(this, fg));
             ((TextView) row.findViewById(R.id.tvTitle)).setText(Wallets.get(t.walletKey).name + " · " + t.shortMerchant);
             ((TextView) row.findViewById(R.id.tvSub)).setText(t.time + " · " + t.day);
             TextView amount = row.findViewById(R.id.tvAmount);
-            amount.setText(Format.signedMoney(t.amount, false));
-            amount.setTextColor(Ui.color(this, R.color.danger));
+            amount.setText(Format.signedMoney(t.amount, t.in));
+            amount.setTextColor(Ui.color(this, fg));
             row.setOnClickListener(v -> startActivity(WalletTxActivity.intent(this, t)));
             txs.addView(row);
         }
@@ -102,11 +108,15 @@ public class LinkedWalletsActivity extends AppCompatActivity {
         MaterialSwitch sw = card.findViewById(R.id.swEnabled);
         sw.setChecked(enabled);
         sw.setOnCheckedChangeListener((b, on) -> {
-            Wallets.setEnabled(this, w.key, on);
-            Toast.makeText(this, on ? "Đã cho phép " + w.name + " thanh toán"
-                    : "Đã tạm khoá " + w.name + " trừ tiền", Toast.LENGTH_SHORT).show();
-            render();
+            sw.setEnabled(false);
+            Wallets.setEnabled(this, w.key, on, ok -> {
+                if (ok) Toast.makeText(this, on ? "Đã cho phép " + w.name + " thanh toán"
+                        : "Đã tạm khoá " + w.name + " trừ tiền", Toast.LENGTH_SHORT).show();
+                render();
+            });
         });
+        card.findViewById(R.id.btnTopup).setOnClickListener(v -> askAmount(w, true));
+        card.findViewById(R.id.btnWithdraw).setOnClickListener(v -> askAmount(w, false));
         card.findViewById(R.id.btnLimit).setOnClickListener(v -> changeLimit(w));
         card.findViewById(R.id.btnUnlink).setOnClickListener(v -> confirmUnlink(w));
         return card;
@@ -131,9 +141,11 @@ public class LinkedWalletsActivity extends AppCompatActivity {
                             new PinSheet.Listener() {
                                 @Override
                                 public void onSuccess(String pinToken) {
-                                    Wallets.setLimit(LinkedWalletsActivity.this, w.key, value);
-                                    Toast.makeText(LinkedWalletsActivity.this, "Đã đổi hạn mức", Toast.LENGTH_SHORT).show();
-                                    render();
+                                    Wallets.setLimit(LinkedWalletsActivity.this, w.key, value, ok -> {
+                                        if (ok) Toast.makeText(LinkedWalletsActivity.this, "Đã đổi hạn mức",
+                                                Toast.LENGTH_SHORT).show();
+                                        render();
+                                    });
                                 }
 
                                 @Override
@@ -146,15 +158,86 @@ public class LinkedWalletsActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Nạp tiền từ tài khoản vào ví (topup) hoặc rút tiền từ ví về tài khoản. */
+    private void askAmount(Wallets.Wallet w, boolean topup) {
+        if (topup && !Wallets.isEnabled(this, w.key)) {
+            Toast.makeText(this, w.name + " đang tạm khoá, hãy bật \"Cho phép thanh toán\" trước", Toast.LENGTH_LONG).show();
+            return;
+        }
+        EditText edt = new EditText(this);
+        edt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        edt.setHint("Số tiền (VND)");
+        MoneyInput.attach(edt, null);
+        FrameLayout box = new FrameLayout(this);
+        int pad = Ui.dp(this, 20);
+        box.setPadding(pad, Ui.dp(this, 8), pad, 0);
+        box.addView(edt);
+        long left = Math.max(0, Wallets.limit(this, w.key) - Wallets.usedToday(w.key));
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(topup ? "Nạp tiền vào " + w.name : "Rút tiền từ " + w.name)
+                .setMessage(topup ? "Số dư tài khoản: " + Format.money(AccountStore.balance()) + " VND\nHạn mức còn lại hôm nay: "
+                        + Format.money(left) + " VND" : "Tiền sẽ về tài khoản " + AccountStore.accountDisplay())
+                .setView(box)
+                .setNegativeButton("Huỷ", null)
+                .setPositiveButton("Tiếp tục", (d, which) -> {
+                    long amount = MoneyInput.value(edt);
+                    if (amount < 10_000) {
+                        Toast.makeText(this, "Số tiền tối thiểu 10.000 VND", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (topup && amount > left) {
+                        Toast.makeText(this, "Vượt hạn mức còn lại hôm nay của ví", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (topup && amount > AccountStore.balance()) {
+                        Toast.makeText(this, "Số dư không đủ", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    PinSheet.show(this, (topup ? "Nạp " : "Rút ") + Format.money(amount) + " VND " + (topup ? "vào " : "từ ") + w.name,
+                            new PinSheet.Listener() {
+                                @Override
+                                public void onSuccess(String pinToken) {
+                                    move(w, topup, amount, pinToken);
+                                }
+
+                                @Override
+                                public void onLocked(String message) {
+                                    Toast.makeText(LinkedWalletsActivity.this, message, Toast.LENGTH_LONG).show();
+                                }
+                            });
+                })
+                .show();
+    }
+
+    private void move(Wallets.Wallet w, boolean topup, long amount, String pinToken) {
+        Wallets.move(this, w.key, topup, amount, pinToken, res -> {
+            ResultActivity.Spec s = new ResultActivity.Spec();
+            s.title = topup ? "Nạp tiền vào ví thành công" : "Rút tiền về tài khoản thành công";
+            s.desc = Format.signedMoney(amount, !topup) + " VND";
+            s.pairLetters = w.letters;
+            s.pairColor = w.color;
+            s.row("Ví điện tử", w.name)
+                    .row("Tài khoản", AccountStore.accountDisplay())
+                    .row("Số dư sau giao dịch", Format.money(res.balance) + " VND")
+                    .row("Thời gian", res.transaction.fullTime())
+                    .row("Mã giao dịch", res.transaction.code);
+            s.secondaryText = "";
+            s.primaryText = "Xong";
+            s.primaryAction = ResultActivity.ACTION_BACK;
+            ResultActivity.open(this, s);
+        }, e -> Toast.makeText(this, e.message, Toast.LENGTH_LONG).show());
+    }
+
     /** Màn 90: xác nhận huỷ liên kết. */
     private void confirmUnlink(Wallets.Wallet w) {
         new NoticeDialog(this, R.drawable.ic_wallet, R.color.danger, R.color.danger_soft, "Huỷ liên kết " + w.name + "?",
                 "Ví sẽ không thể trừ tiền từ tài khoản của bạn nữa. Bạn có thể liên kết lại bất cứ lúc nào.")
                 .negative("Giữ lại", null)
                 .positive("Huỷ liên kết", true, () -> {
-                    Wallets.unlink(this, w.key);
-                    Toast.makeText(this, "Đã huỷ liên kết " + w.name, Toast.LENGTH_SHORT).show();
-                    render();
+                    Wallets.unlink(this, w.key, ok -> {
+                        if (ok) Toast.makeText(this, "Đã huỷ liên kết " + w.name, Toast.LENGTH_SHORT).show();
+                        render();
+                    });
                 })
                 .show();
     }

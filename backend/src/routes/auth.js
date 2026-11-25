@@ -7,6 +7,7 @@ const v = require('../utils/validate');
 const otp = require('../services/otp');
 const notify = require('../services/notify');
 const ledger = require('../services/ledger');
+const cards = require('./cards');
 const { signAccess, verify, randomToken, sha256 } = require('../utils/tokens');
 const { upperVi } = require('../utils/format');
 const { bad, unauthorized, conflict, forbidden, locked } = require('../utils/errors');
@@ -104,6 +105,9 @@ router.post('/register', strict, wrap(async (req, res) => {
         const acc = (await c.query('INSERT INTO accounts (user_id, account_no) VALUES ($1, $2) RETURNING *',
             [u.id, await newAccountNo(c)])).rows[0];
 
+        // Mở tài khoản xong cấp luôn thẻ ghi nợ nội địa phi vật lý
+        await cards.issue(c, u.id, 'napas', { physical: false });
+
         if (config.welcomeBonus > 0) {
             const bonus = await ledger.post(c, acc, {
                 direction: 'in', amount: config.welcomeBonus, type: 'bonus', channel: 'system',
@@ -182,6 +186,8 @@ router.post('/refresh', wrap(async (req, res) => {
 
 router.post('/logout', requireAuth, wrap(async (req, res) => {
     await db.query('UPDATE sessions SET revoked_at = now() WHERE id = $1', [req.sessionId]);
+    // Thiết bị đăng xuất thì thôi nhận thông báo đẩy
+    await db.query('DELETE FROM device_tokens WHERE session_id = $1', [req.sessionId]);
     res.json({ ok: true });
 }));
 

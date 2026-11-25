@@ -1,5 +1,6 @@
 package vn.edu.uit.bankingapp.ui.ekyc;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ImageView;
@@ -10,9 +11,14 @@ import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.ImageViewCompat;
 
+import com.google.android.material.button.MaterialButton;
+
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.utils.AppSettings;
+import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /** Màn 16: trạng thái hồ sơ eKYC sau khi gửi. */
@@ -28,32 +34,69 @@ public class EkycStatusActivity extends AppCompatActivity {
         Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.topBar), findViewById(R.id.bottomBar));
         Ui.topBar(this, "Trạng thái xác thực");
 
-        boolean done = AccountStore.isVerified();
-        String sentAt = AppSettings.getString(this, KEY_SENT_AT, "Hôm nay");
+        findViewById(R.id.btnDone).setOnClickListener(v -> finish());
+        render(AccountStore.ekycStatus(), null);
+    }
 
-        if (done) {
-            findViewById(R.id.statusCircle).setBackgroundTintList(Ui.tint(this, R.color.success_soft));
-            ImageView iv = findViewById(R.id.ivStatus);
-            iv.setImageResource(R.drawable.ic_check);
-            ImageViewCompat.setImageTintList(iv, Ui.tint(this, R.color.success));
-        }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Api.call(this, Api.get().ekycStatus(), r -> {
+            AccountStore.setEkycStatus(r.ekycStatus);
+            render(r.ekycStatus, r.request);
+        }, e -> { });
+    }
 
-        ((TextView) findViewById(R.id.tvTitle)).setText(done ? "Đã xác thực danh tính" : "Hồ sơ đang chờ duyệt");
+    /** status: verified / pending / rejected (kèm hồ sơ gần nhất để lấy lý do từ chối). */
+    private void render(String status, Dto.EkycRequest request) {
+        boolean done = "verified".equals(status);
+        boolean rejected = "rejected".equals(status) || (!done && request != null && "rejected".equals(request.status));
+        String sentAt = request != null && request.createdAt != null ? Format.dateTime(request.createdAt)
+                : AppSettings.getString(this, KEY_SENT_AT, "Hôm nay");
+
+        int soft = done ? R.color.success_soft : rejected ? R.color.danger_soft : R.color.warning_soft;
+        int fg = done ? R.color.success : rejected ? R.color.danger : R.color.warning;
+        findViewById(R.id.statusCircle).setBackgroundTintList(Ui.tint(this, soft));
+        ImageView iv = findViewById(R.id.ivStatus);
+        if (done) iv.setImageResource(R.drawable.ic_check);
+        else if (rejected) iv.setImageResource(R.drawable.ic_alert);
+        ImageViewCompat.setImageTintList(iv, Ui.tint(this, fg));
+
+        ((TextView) findViewById(R.id.tvTitle)).setText(done ? "Đã xác thực danh tính"
+                : rejected ? "Hồ sơ chưa được duyệt" : "Hồ sơ đang chờ duyệt");
         TextView badge = findViewById(R.id.tvBadge);
-        badge.setText(done ? "Đã duyệt" : "Chờ duyệt");
-        badge.setTextColor(Ui.color(this, done ? R.color.success : R.color.warning));
-        badge.setBackgroundTintList(Ui.tint(this, done ? R.color.success_soft : R.color.warning_soft));
+        badge.setText(done ? "Đã duyệt" : rejected ? "Từ chối" : "Chờ duyệt");
+        badge.setTextColor(Ui.color(this, fg));
+        badge.setBackgroundTintList(Ui.tint(this, soft));
         ((TextView) findViewById(R.id.tvDesc)).setText(done
                 ? "Hạn mức chuyển tiền đã được nâng lên 200.000.000 VND/ngày."
+                : rejected ? "Lý do: " + (request == null || request.reason == null ? "thông tin chưa khớp" : request.reason)
+                + ". Vui lòng chụp lại CCCD rõ nét và gửi hồ sơ mới."
                 : "Bạn vẫn dùng app bình thường. Trong lúc chờ, hạn mức chuyển tiền tối đa 5.000.000 VND/ngày.");
 
         LinearLayout timeline = findViewById(R.id.timeline);
+        timeline.removeAllViews();
         addStep(timeline, 2, "Đã gửi hồ sơ", sentAt);
-        addStep(timeline, done ? 2 : 1, done ? "Ngân hàng đã kiểm tra" : "Ngân hàng đang kiểm tra",
-                done ? "Thông tin khớp với hồ sơ mở tài khoản" : "Thường trong 24 giờ");
-        addStep(timeline, done ? 2 : 0, "Hoàn tất xác thực", "Mở khoá hạn mức đầy đủ");
+        if (rejected) {
+            addStep(timeline, 2, "Ngân hàng đã kiểm tra", request == null || request.reviewedAt == null ? "" : Format.dateTime(request.reviewedAt));
+            addStep(timeline, 0, "Chưa duyệt – cần gửi lại hồ sơ", "Chụp lại 2 mặt CCCD và ảnh chân dung");
+        } else {
+            addStep(timeline, done ? 2 : 1, done ? "Ngân hàng đã kiểm tra" : "Ngân hàng đang kiểm tra",
+                    done ? "Thông tin khớp với hồ sơ mở tài khoản" : "Thường trong 24 giờ");
+            addStep(timeline, done ? 2 : 0, "Hoàn tất xác thực", "Mở khoá hạn mức đầy đủ");
+        }
 
-        findViewById(R.id.btnDone).setOnClickListener(v -> finish());
+        MaterialButton btn = findViewById(R.id.btnDone);
+        if (rejected) {
+            btn.setText("Gửi lại hồ sơ");
+            btn.setOnClickListener(v -> {
+                startActivity(new Intent(this, EkycGuideActivity.class));
+                finish();
+            });
+        } else {
+            btn.setText("Về trang chủ");
+            btn.setOnClickListener(v -> finish());
+        }
     }
 
     /** state: 0 = chưa tới, 1 = đang làm, 2 = xong */

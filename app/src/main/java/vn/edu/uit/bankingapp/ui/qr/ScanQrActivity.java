@@ -39,6 +39,7 @@ import java.util.concurrent.Executors;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.Banks;
 import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.data.model.TransferRequest;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
@@ -172,7 +173,7 @@ public class ScanQrActivity extends AppCompatActivity {
         TransferRequest req = QrCodes.parse(raw);
         if (req == null) {
             showError("Mã QR không được hỗ trợ",
-                    "Banking App hiện chỉ đọc được mã QR nhận tiền của Banking App.\n\nNội dung mã: "
+                    "Đây không phải mã VietQR chuyển khoản, hoặc ngân hàng của mã chưa hỗ trợ chuyển nhanh trên Banking App.\n\nNội dung mã: "
                             + (raw.length() > 80 ? raw.substring(0, 80) + "…" : raw));
             return;
         }
@@ -181,7 +182,7 @@ public class ScanQrActivity extends AppCompatActivity {
                     + "). Hãy đăng nhập rồi quét lại để chuyển tiền.");
             return;
         }
-        if (req.accountNo.equals(AccountStore.accountNo())) {
+        if (Banks.INTERNAL_CODE.equals(req.bankCode) && req.accountNo.equals(AccountStore.accountNo())) {
             showError("Đây là mã QR của bạn", "Hãy quét mã QR của người bạn muốn chuyển tiền.");
             return;
         }

@@ -68,6 +68,18 @@ public final class BalanceWatcher {
         handler.removeCallbacks(tick);
     }
 
+    /** App đang ở tiền cảnh. */
+    public static boolean isRunning() {
+        return running;
+    }
+
+    /** Có thông báo đẩy tới: hỏi backend ngay thay vì đợi lượt sau. */
+    public static void checkNow() {
+        handler.post(() -> {
+            if (running && TokenStore.hasSession()) check(app);
+        });
+    }
+
     public static void setListener(Listener l) {
         listener = l;
     }

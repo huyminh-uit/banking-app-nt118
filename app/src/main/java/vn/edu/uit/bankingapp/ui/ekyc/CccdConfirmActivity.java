@@ -22,20 +22,26 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.ImageViewCompat;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
+
+import okhttp3.RequestBody;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.api.Api;
-import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.model.CccdInfo;
+import vn.edu.uit.bankingapp.ui.transfer.FaceVerifyActivity;
 import vn.edu.uit.bankingapp.utils.AppSettings;
+import vn.edu.uit.bankingapp.utils.Images;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 15: xem lại / sửa thông tin đọc từ CCCD rồi gửi xác thực. */
+/** Màn 15: xem lại / sửa thông tin đọc từ CCCD, chụp ảnh chân dung rồi gửi hồ sơ cho ngân hàng duyệt. */
 public class CccdConfirmActivity extends AppCompatActivity {
 
     private static final String EXTRA_INFO = "info";
@@ -49,7 +55,16 @@ public class CccdConfirmActivity extends AppCompatActivity {
 
     private CccdInfo info;
     private LinearLayout fields;
-    private String frontPath, backPath;
+    private String frontPath, backPath, selfiePath;
+
+    // Ảnh chân dung (kiểm tra người thật rồi chụp) để server đối chiếu với ảnh trên CCCD
+    private final ActivityResultLauncher<Intent> captureSelfie = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), r -> {
+                if (r.getResultCode() == RESULT_OK && r.getData() != null) {
+                    selfiePath = r.getData().getStringExtra(FaceVerifyActivity.EXTRA_PATH);
+                    upload();
+                }
+            });
 
     // Màn 14: chụp mặt trước / mặt sau
     private final ActivityResultLauncher<Intent> captureFront = registerForActivityResult(
@@ -169,24 +184,51 @@ public class CccdConfirmActivity extends AppCompatActivity {
             return;
         }
 
-        Dto.EkycReq req = new Dto.EkycReq();
-        req.idNumber = info.id;
-        req.fullName = info.name.trim();
-        req.dob = info.dob;
-        req.gender = info.gender;
-        req.issuedDate = info.issueDate;
-        req.address = info.address;
+        // Bước cuối: chụp ảnh chân dung rồi gửi cả hồ sơ
+        captureSelfie.launch(FaceVerifyActivity.intentSelfie(this));
+    }
 
-        View btn = findViewById(R.id.btnSubmit);
+    /** Gửi thông tin + 3 ảnh (multipart). Ảnh được thu nhỏ trên luồng phụ cho khỏi giật màn hình. */
+    private void upload() {
+        MaterialButton btn = findViewById(R.id.btnSubmit);
         btn.setEnabled(false);
-        Api.call(this, Api.get().submitEkyc(req), p -> {
-            AccountStore.save(p);
+        btn.setText("Đang gửi hồ sơ…");
+        new Thread(() -> {
+            byte[] front = Images.jpeg(frontPath, 1600);
+            byte[] back = Images.jpeg(backPath, 1600);
+            byte[] selfie = Images.jpeg(selfiePath, 1024);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (front == null || back == null || selfie == null) {
+                    btn.setEnabled(true);
+                    btn.setText("Gửi xác thực");
+                    Toast.makeText(this, "Không đọc được ảnh đã chụp, vui lòng chụp lại", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                send(front, back, selfie, btn);
+            });
+        }).start();
+    }
+
+    private void send(byte[] front, byte[] back, byte[] selfie, MaterialButton btn) {
+        Map<String, RequestBody> f = new HashMap<>();
+        f.put("idNumber", Images.text(info.id));
+        f.put("fullName", Images.text(info.name.trim()));
+        f.put("dob", Images.text(info.dob));
+        f.put("gender", Images.text(info.gender));
+        f.put("issuedDate", Images.text(info.issueDate));
+        f.put("address", Images.text(info.address));
+        Api.call(this, Api.get().submitEkyc(f, Images.part("front", front), Images.part("back", back),
+                Images.part("selfie", selfie)), r -> {
+            AccountStore.setEkycStatus(r.ekycStatus);
             AppSettings.setString(this, EkycStatusActivity.KEY_SENT_AT,
                     new SimpleDateFormat("HH:mm · dd/MM/yyyy", Ui.VI).format(new Date()));
             startActivity(new Intent(this, EkycStatusActivity.class));
             finish();
         }, e -> {
             btn.setEnabled(true);
+            btn.setText("Gửi xác thực");
+            if (e.is("NO_FACE")) selfiePath = null;
             new MaterialAlertDialogBuilder(this)
                     .setTitle("Hồ sơ chưa hợp lệ")
                     .setMessage(e.message)

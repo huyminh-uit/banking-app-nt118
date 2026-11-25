@@ -86,9 +86,21 @@ public class CreditLimitActivity extends AppCompatActivity {
 
     /** Màn 69: đã gửi hồ sơ. */
     private void submit() {
-        String code = Loans.newCode("TD");
+        MaterialButton btn = findViewById(R.id.btnNext);
+        btn.setEnabled(false);
+        long income = getIntent().getLongExtra(EXTRA_INCOME, 0);
+        Cards.submitCredit(this, income, chosen, null, app -> showSent(app.code), e -> {
+            btn.setEnabled(true);
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("Chưa gửi được hồ sơ")
+                    .setMessage(e.message)
+                    .setPositiveButton("Đã hiểu", null)
+                    .show();
+        });
+    }
+
+    private void showSent(String code) {
         String now = new SimpleDateFormat("HH:mm · dd/MM/yyyy", Ui.VI).format(new Date());
-        Cards.submitCredit(this, code, chosen, now);
 
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.icon = ResultActivity.ICON_PENDING;

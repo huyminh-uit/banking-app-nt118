@@ -117,14 +117,21 @@ public class ChatUi {
 
     /** Ảnh người dùng gửi. */
     public void image(Uri uri) {
+        imageBox().setImageURI(uri);
+    }
+
+    /** Ô ảnh trống (ảnh tải từ server xong mới đặt vào). */
+    public ImageView imageBox() {
         ImageView iv = new ImageView(a);
-        iv.setImageURI(uri);
+        iv.setMinimumWidth(Ui.dp(a, 120));
+        iv.setMinimumHeight(Ui.dp(a, 90));
         iv.setAdjustViewBounds(true);
         iv.setMaxWidth(Ui.dp(a, 200));
         iv.setMaxHeight(Ui.dp(a, 240));
         iv.setClipToOutline(true);
         iv.setBackground(round(R.color.white, 16, 16, 4, 16));
         addBubble(iv, true);
+        return iv;
     }
 
     /** Hàng nút bấm dưới tin nhắn của bot. */

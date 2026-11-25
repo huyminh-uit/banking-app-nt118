@@ -101,7 +101,8 @@ server {
     listen 80;
     server_name $DOMAIN;
 
-    client_max_body_size 1m;
+    # Ảnh eKYC (3 ảnh) và ảnh gửi trong chat
+    client_max_body_size 20m;
 
     location /api/ {
         proxy_pass http://127.0.0.1:3000;
@@ -111,6 +112,14 @@ server {
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_read_timeout 30s;
+    }
+
+    # Trang quản trị cho nhân viên (Express phục vụ file build của admin-web)
+    location /admin {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
     }
 
     location / {

@@ -25,6 +25,7 @@ import com.google.android.material.textfield.TextInputLayout;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Cards;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
@@ -64,14 +65,39 @@ public class CardDetailActivity extends AppCompatActivity {
         btnEye = findViewById(R.id.btnEye);
         btnEye.setOnClickListener(v -> toggleNumber());
 
-        LinearLayout rows = findViewById(R.id.rows);
-        Ui.addRow(getLayoutInflater(), rows, "Chủ thẻ", Ui.norm(AccountStore.ownerName()).toUpperCase(Ui.VI));
-        Ui.addRow(getLayoutInflater(), rows, "Hiệu lực đến", Cards.EXPIRY);
-        Ui.addRow(getLayoutInflater(), rows, "Tài khoản liên kết", AccountStore.accountDisplay());
-        Ui.addRow(getLayoutInflater(), rows, "Hạn mức thanh toán",
-                Format.money(Cards.DEBIT_DAILY_LIMIT) + " VND/ngày");
-
+        bindRows();
         render();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Lấy trạng thái mới nhất (nhân viên ngân hàng có thể vừa khoá / mở khoá thẻ)
+        Cards.refresh(this, () -> {
+            if (isFinishing()) return;
+            if (Cards.card(type.key) == null) {
+                finish();
+                return;
+            }
+            bindRows();
+            render();
+        });
+    }
+
+    private void bindRows() {
+        LinearLayout rows = findViewById(R.id.rows);
+        rows.removeAllViews();
+        Dto.Card card = Cards.card(type.key);
+        Ui.addRow(getLayoutInflater(), rows, "Chủ thẻ", Ui.norm(AccountStore.ownerName()).toUpperCase(Ui.VI));
+        Ui.addRow(getLayoutInflater(), rows, "Hiệu lực đến", Cards.expiry(type.key));
+        Ui.addRow(getLayoutInflater(), rows, "Tài khoản liên kết", AccountStore.accountDisplay());
+        if (type.credit && card != null) {
+            Ui.addRow(getLayoutInflater(), rows, "Hạn mức tín dụng", Format.money(card.creditLimit) + " VND");
+            Ui.addRow(getLayoutInflater(), rows, "Còn được chi tiêu", Format.money(card.creditAvailable) + " VND");
+        } else {
+            Ui.addRow(getLayoutInflater(), rows, "Hạn mức thanh toán", Format.money(Cards.DEBIT_DAILY_LIMIT) + " VND/ngày");
+        }
+        Ui.addRow(getLayoutInflater(), rows, "Loại thẻ", card != null && !card.physical ? "Thẻ phi vật lý" : "Thẻ vật lý");
     }
 
     /** Vẽ lại phần phụ thuộc trạng thái thẻ (khoá, báo mất). */
@@ -96,6 +122,10 @@ public class CardDetailActivity extends AppCompatActivity {
                 R.color.text_primary, lost ? null : this::changePin);
         addMenu(menu, R.drawable.ic_alert, R.color.danger, R.color.danger_soft,
                 lost ? "Đã báo mất thẻ" : "Báo mất thẻ", R.color.danger, lost ? null : this::reportLost);
+        if (lost) {
+            addMenu(menu, R.drawable.ic_refresh, R.color.primary, R.color.primary_soft, "Cấp lại thẻ mới",
+                    R.color.text_primary, this::reissue);
+        }
     }
 
     private void addSwitch(LinearLayout parent, String title, String sub, String setting, boolean disabled) {
@@ -123,12 +153,17 @@ public class CardDetailActivity extends AppCompatActivity {
         // Mở khoá thẻ cần nhập PIN
         if (setting.equals(Cards.SET_LOCKED) && !on) {
             setSilently(sw, true);
+            if (Cards.lockedByBank(type.key)) {
+                toast("Thẻ bị ngân hàng tạm khoá, vui lòng gọi 1900 1234");
+                return;
+            }
             PinSheet.show(this, "Mở khoá " + type.fullName, new PinSheet.Listener() {
                 @Override
                 public void onSuccess(String pinToken) {
-                    Cards.setSetting(CardDetailActivity.this, type.key, Cards.SET_LOCKED, false);
-                    toast("Đã mở khoá thẻ");
-                    render();
+                    Cards.update(CardDetailActivity.this, type.key, Cards.SET_LOCKED, false, pinToken, ok -> {
+                        if (ok) toast("Đã mở khoá thẻ");
+                        render();
+                    });
                 }
 
                 @Override
@@ -138,13 +173,18 @@ public class CardDetailActivity extends AppCompatActivity {
             });
             return;
         }
-        Cards.setSetting(this, type.key, setting, on);
-        if (setting.equals(Cards.SET_LOCKED)) {
-            toast("Đã khoá thẻ tạm thời");
-            render();
-        } else {
-            toast((on ? "Đã bật: " : "Đã tắt: ") + title);
-        }
+        Cards.update(this, type.key, setting, on, null, ok -> {
+            if (!ok) {
+                render();
+                return;
+            }
+            if (setting.equals(Cards.SET_LOCKED)) {
+                toast("Đã khoá thẻ tạm thời");
+                render();
+            } else {
+                toast((on ? "Đã bật: " : "Đã tắt: ") + title);
+            }
+        });
     }
 
     private void setSilently(MaterialSwitch sw, boolean checked) {
@@ -172,19 +212,24 @@ public class CardDetailActivity extends AppCompatActivity {
     private void toggleNumber() {
         if (full) {
             full = false;
+            Cards.hideNumber(type.key);
             render();
             return;
         }
         PinSheet.show(this, "Xem số thẻ " + type.fullName, new PinSheet.Listener() {
             @Override
             public void onSuccess(String pinToken) {
-                full = true;
-                render();
-                handler.removeCallbacksAndMessages(null);
-                handler.postDelayed(() -> {
-                    full = false;
+                Cards.reveal(CardDetailActivity.this, type.key, pinToken, ok -> {
+                    if (!ok) return;
+                    full = true;
                     render();
-                }, SHOW_NUMBER_MS);
+                    handler.removeCallbacksAndMessages(null);
+                    handler.postDelayed(() -> {
+                        full = false;
+                        Cards.hideNumber(type.key);
+                        render();
+                    }, SHOW_NUMBER_MS);
+                });
             }
 
             @Override
@@ -199,7 +244,7 @@ public class CardDetailActivity extends AppCompatActivity {
         PinSheet.show(this, "Xác thực để đổi mã PIN thẻ", new PinSheet.Listener() {
             @Override
             public void onSuccess(String pinToken) {
-                askNewPin(null);
+                askNewPin(null, pinToken);
             }
 
             @Override
@@ -210,7 +255,7 @@ public class CardDetailActivity extends AppCompatActivity {
     }
 
     /** first == null: nhập PIN mới; khác null: nhập lại để xác nhận. */
-    private void askNewPin(String first) {
+    private void askNewPin(String first, String pinToken) {
         View view = getLayoutInflater().inflate(R.layout.dialog_input, null);
         TextInputLayout til = view.findViewById(R.id.til);
         TextInputEditText edt = view.findViewById(R.id.edt);
@@ -241,26 +286,54 @@ public class CardDetailActivity extends AppCompatActivity {
             }
             dialog.dismiss();
             if (first == null) {
-                askNewPin(pin);
+                askNewPin(pin, pinToken);
             } else {
-                Cards.setCardPin(this, type.key, pin);
-                toast("Đã đổi mã PIN thẻ");
+                Cards.setCardPin(this, type.key, pin, pinToken, ok -> {
+                    if (ok) toast("Đã đổi mã PIN thẻ");
+                });
             }
         });
     }
 
     private void reportLost() {
         new NoticeDialog(this, R.drawable.ic_alert, R.color.danger, R.color.danger_soft, "Báo mất thẻ?",
-                "Thẻ sẽ bị khoá ngay và không mở lại được. Gọi 1900 1234 để được phát hành lại thẻ mới.")
+                "Thẻ sẽ bị khoá vĩnh viễn và không mở lại được. Sau đó bạn có thể yêu cầu cấp lại thẻ mới ngay trên app.")
                 .negative("Huỷ", null)
                 .positive("Báo mất", true, () -> PinSheet.show(this, "Xác nhận báo mất " + type.fullName,
                         new PinSheet.Listener() {
                             @Override
                             public void onSuccess(String pinToken) {
-                                Cards.setSetting(CardDetailActivity.this, type.key, Cards.SET_LOST, true);
-                                Cards.setSetting(CardDetailActivity.this, type.key, Cards.SET_LOCKED, true);
-                                toast("Đã khoá thẻ. Gọi 1900 1234 nếu cần hỗ trợ thêm");
-                                render();
+                                Cards.update(CardDetailActivity.this, type.key, Cards.SET_LOST, true, pinToken, ok -> {
+                                    if (ok) toast("Đã báo mất và khoá thẻ vĩnh viễn");
+                                    render();
+                                });
+                            }
+
+                            @Override
+                            public void onLocked(String message) {
+                                toast("Nhập sai PIN quá 3 lần, thử lại sau");
+                            }
+                        }))
+                .show();
+    }
+
+    /** Cấp lại thẻ mới thay thẻ đã báo mất (số thẻ mới, cùng loại thẻ). */
+    private void reissue() {
+        new NoticeDialog(this, R.drawable.ic_card, R.color.primary, R.color.primary_soft, "Cấp lại thẻ mới?",
+                Cards.isPhysical(this, type.key)
+                        ? "Thẻ mới có số thẻ khác, dùng được ngay trên app. Thẻ vật lý giao trong 5–7 ngày làm việc."
+                        : "Thẻ phi vật lý mới có số thẻ khác và dùng được ngay.")
+                .negative("Huỷ", null)
+                .positive("Cấp lại", true, () -> PinSheet.show(this, "Xác nhận cấp lại " + type.fullName,
+                        new PinSheet.Listener() {
+                            @Override
+                            public void onSuccess(String pinToken) {
+                                Cards.reissue(CardDetailActivity.this, type.key, pinToken, ok -> {
+                                    if (ok) toast("Đã cấp thẻ mới");
+                                    face.setType(type);
+                                    bindRows();
+                                    render();
+                                });
                             }
 
                             @Override

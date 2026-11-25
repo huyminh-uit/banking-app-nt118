@@ -5,8 +5,8 @@ const { wrap } = require('../middleware/error');
 const router = express.Router();
 
 router.get('/', wrap(async (req, res) => {
-    const r = await db.query('SELECT code, short_name, full_name FROM banks ORDER BY sort_order, short_name');
-    res.json(r.rows.map((b) => ({ code: b.code, shortName: b.short_name, fullName: b.full_name })));
+    const r = await db.query('SELECT code, short_name, full_name, bin FROM banks ORDER BY sort_order, short_name');
+    res.json(r.rows.map((b) => ({ code: b.code, shortName: b.short_name, fullName: b.full_name, bin: b.bin })));
 }));
 
 module.exports = { router };

@@ -38,7 +38,6 @@ import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.ui.BalanceWatcher;
 import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.ui.qr.ScanQrActivity;
-import vn.edu.uit.bankingapp.ui.support.LanguageSheet;
 import vn.edu.uit.bankingapp.ui.support.Support;
 import vn.edu.uit.bankingapp.ui.support.TermsActivity;
 import vn.edu.uit.bankingapp.utils.AppSettings;
@@ -57,7 +56,7 @@ public class LoginActivity extends AppCompatActivity {
     // Xin quyền camera cho đăng nhập khuôn mặt
     private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
-                if (granted) FaceLoginSheet.show(this, this::quickLogin);
+                if (granted) faceLogin();
                 else toast("Cần quyền camera để đăng nhập bằng khuôn mặt");
             });
 
@@ -105,9 +104,6 @@ public class LoginActivity extends AppCompatActivity {
         findViewById(R.id.linkQr).setOnClickListener(v ->
                 startActivity(new Intent(this, ScanQrActivity.class)));
         findViewById(R.id.linkHelp).setOnClickListener(v -> Support.showSheet(this));
-        TextView tvLanguage = findViewById(R.id.tvLanguage);
-        tvLanguage.setText(LanguageSheet.currentName(this));
-        findViewById(R.id.linkLanguage).setOnClickListener(v -> LanguageSheet.show(this, tvLanguage::setText));
         findViewById(R.id.linkTerms).setOnClickListener(v ->
                 startActivity(new Intent(this, TermsActivity.class)));
 
@@ -232,6 +228,40 @@ public class LoginActivity extends AppCompatActivity {
         });
     }
 
+    private void faceLogin() {
+        String refresh = TokenStore.refresh();
+        if (refresh == null) {
+            needPassword();
+            return;
+        }
+        FaceLoginSheet.show(this, refresh, new FaceLoginSheet.Listener() {
+            @Override
+            public void onSession(Dto.Session s) {
+                TokenStore.save(s.accessToken, s.refreshToken);
+                setLoading(true);
+                AccountStore.refresh(LoginActivity.this, () -> {
+                    setLoading(false);
+                    goMain();
+                });
+            }
+
+            @Override
+            public void onError(ApiError e) {
+                if (e.is("SESSION_EXPIRED") || e.is("UNAUTHORIZED")) {
+                    TokenStore.clear();
+                    needPassword();
+                } else {
+                    new MaterialAlertDialogBuilder(LoginActivity.this)
+                            .setTitle("Đăng nhập bằng khuôn mặt không thành công")
+                            .setMessage(e.message)
+                            .setNegativeButton("Dùng mật khẩu", (d, w) -> edtPassword.requestFocus())
+                            .setPositiveButton("Thử lại", (d, w) -> loginFace())
+                            .show();
+                }
+            }
+        });
+    }
+
     private void needPassword() {
         new NoticeDialog(this, R.drawable.ic_lock, R.color.warning, R.color.warning_soft,
                 "Cần đăng nhập bằng mật khẩu",
@@ -309,7 +339,7 @@ public class LoginActivity extends AppCompatActivity {
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                 == PackageManager.PERMISSION_GRANTED) {
-            FaceLoginSheet.show(this, this::quickLogin);
+            faceLogin();
         } else {
             cameraPermission.launch(Manifest.permission.CAMERA);
         }

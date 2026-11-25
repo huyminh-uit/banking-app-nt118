@@ -27,6 +27,7 @@ import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Cards;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.ui.NoticeDialog;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
@@ -69,12 +70,16 @@ public class MyCardsActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        int keep = pager.getCurrentItem();
-        owned = Cards.owned(this);
-        pager.setAdapter(new PageAdapter());
-        pager.setCurrentItem(Math.min(keep, owned.size() - 1), false);
-        bindInfo();
-        buildProducts();
+        // Thẻ, trạng thái thẻ lấy từ server mỗi lần mở lại màn
+        Cards.refresh(this, () -> {
+            if (isFinishing()) return;
+            int keep = pager.getCurrentItem();
+            owned = Cards.owned(this);
+            pager.setAdapter(new PageAdapter());
+            if (!owned.isEmpty()) pager.setCurrentItem(Math.min(keep, owned.size() - 1), false);
+            bindInfo();
+            buildProducts();
+        });
     }
 
     private Cards.Type current() {
@@ -116,10 +121,15 @@ public class MyCardsActivity extends AppCompatActivity {
         addAction(grid, R.drawable.ic_lock, locked ? "Mở khoá" : "Khoá thẻ", () -> toggleLock(t));
         addAction(grid, showingFull == t ? R.drawable.ic_eye_off : R.drawable.ic_eye,
                 showingFull == t ? "Ẩn số thẻ" : "Xem số thẻ", () -> toggleNumber(t));
+        Dto.Card card = Cards.card(t.key);
+        String limitText = t.credit && card != null
+                ? "Hạn mức tín dụng " + Format.money(card.creditLimit) + " VND, còn được chi tiêu "
+                        + Format.money(card.creditAvailable) + " VND. Sao kê ngày 25, hạn thanh toán ngày 10 tháng sau."
+                : "Thanh toán và rút tiền tối đa " + Format.money(Cards.DEBIT_DAILY_LIMIT)
+                        + " VND/ngày, trừ vào số dư tài khoản " + AccountStore.accountDisplay() + ".";
         addAction(grid, R.drawable.ic_wallet, "Hạn mức", () -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Hạn mức thẻ")
-                .setMessage("Thanh toán và rút tiền tối đa " + Format.money(Cards.DEBIT_DAILY_LIMIT)
-                        + " VND/ngày, trừ vào số dư tài khoản " + AccountStore.accountDisplay() + ".")
+                .setMessage(limitText)
                 .setPositiveButton("Đóng", null)
                 .show());
         addAction(grid, R.drawable.ic_settings, "Cài đặt", () -> CardDetailActivity.open(this, t.key));
@@ -146,12 +156,21 @@ public class MyCardsActivity extends AppCompatActivity {
             return;
         }
         if (Cards.setting(this, t.key, Cards.SET_LOCKED)) {
+            if (Cards.lockedByBank(t.key)) {
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle("Thẻ bị ngân hàng tạm khoá")
+                        .setMessage("Vui lòng gọi tổng đài 1900 1234 hoặc nhắn tin cho nhân viên hỗ trợ để mở khoá.")
+                        .setPositiveButton("Đóng", null)
+                        .show();
+                return;
+            }
             PinSheet.show(this, "Mở khoá " + t.fullName, new PinSheet.Listener() {
                 @Override
                 public void onSuccess(String pinToken) {
-                    Cards.setSetting(MyCardsActivity.this, t.key, Cards.SET_LOCKED, false);
-                    Toast.makeText(MyCardsActivity.this, "Đã mở khoá thẻ", Toast.LENGTH_SHORT).show();
-                    refresh();
+                    Cards.update(MyCardsActivity.this, t.key, Cards.SET_LOCKED, false, pinToken, ok -> {
+                        if (ok) Toast.makeText(MyCardsActivity.this, "Đã mở khoá thẻ", Toast.LENGTH_SHORT).show();
+                        refresh();
+                    });
                 }
 
                 @Override
@@ -165,11 +184,10 @@ public class MyCardsActivity extends AppCompatActivity {
         new NoticeDialog(this, R.drawable.ic_lock, R.color.warning, R.color.warning_soft, "Khoá thẻ tạm thời?",
                 "Thẻ sẽ không thanh toán hay rút tiền được cho tới khi bạn mở khoá lại trên app.")
                 .negative("Huỷ", null)
-                .positive("Khoá thẻ", false, () -> {
-                    Cards.setSetting(this, t.key, Cards.SET_LOCKED, true);
-                    Toast.makeText(this, "Đã khoá thẻ", Toast.LENGTH_SHORT).show();
+                .positive("Khoá thẻ", false, () -> Cards.update(this, t.key, Cards.SET_LOCKED, true, null, ok -> {
+                    if (ok) Toast.makeText(this, "Đã khoá thẻ", Toast.LENGTH_SHORT).show();
                     refresh();
-                })
+                }))
                 .show();
     }
 
@@ -177,19 +195,24 @@ public class MyCardsActivity extends AppCompatActivity {
     private void toggleNumber(Cards.Type t) {
         if (showingFull == t) {
             showingFull = null;
+            Cards.hideNumber(t.key);
             refresh();
             return;
         }
         PinSheet.show(this, "Xem số thẻ " + t.fullName, new PinSheet.Listener() {
             @Override
             public void onSuccess(String pinToken) {
-                showingFull = t;
-                refresh();
-                handler.removeCallbacksAndMessages(null);
-                handler.postDelayed(() -> {
-                    showingFull = null;
+                Cards.reveal(MyCardsActivity.this, t.key, pinToken, ok -> {
+                    if (!ok) return;
+                    showingFull = t;
                     refresh();
-                }, SHOW_NUMBER_MS);
+                    handler.removeCallbacksAndMessages(null);
+                    handler.postDelayed(() -> {
+                        showingFull = null;
+                        Cards.hideNumber(t.key);
+                        refresh();
+                    }, SHOW_NUMBER_MS);
+                });
             }
 
             @Override
@@ -217,9 +240,13 @@ public class MyCardsActivity extends AppCompatActivity {
             mini.setType(t);
             ((TextView) row.findViewById(R.id.tvTitle)).setText(t.fullName);
             TextView sub = row.findViewById(R.id.tvSub);
+            Dto.CreditApplication last = Cards.lastCreditApplication();
             if (t.credit && credit != null) {
                 sub.setText("Hồ sơ " + credit[0] + " đang thẩm định");
                 sub.setTextColor(Ui.color(this, R.color.warning));
+            } else if (t.credit && last != null && "rejected".equals(last.status)) {
+                sub.setText("Hồ sơ " + last.code + " chưa được duyệt: " + last.reason);
+                sub.setTextColor(Ui.color(this, R.color.danger));
             } else {
                 sub.setText(t.listSub);
             }

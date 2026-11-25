@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const db = require('../db');
 const v = require('../utils/validate');
 const pin = require('../services/pin');
+const face = require('./face');
 const ledger = require('../services/ledger');
 const notify = require('../services/notify');
 const categories = require('../utils/categories');
@@ -58,7 +59,7 @@ lookupRouter.get('/lookup', wrap(async (req, res) => {
 
 /**
  * POST /transfers — chuyển tiền.
- * body: bankCode, accountNo, amount, note, pinToken, faceVerified, idempotencyKey
+ * body: bankCode, accountNo, amount, note, pinToken, faceToken (bắt buộc khi > 10 triệu), idempotencyKey
  */
 router.post('/', wrap(async (req, res) => {
     const u = req.user;
@@ -66,7 +67,6 @@ router.post('/', wrap(async (req, res) => {
     const accountNo = v.digits(req.body.accountNo);
     const amount = v.amount(req.body.amount);
     const note = v.note(req.body.note) || `${upperNoAccent(u.full_name)} chuyen tien`;
-    const faceVerified = req.body.faceVerified === true;
     const idem = v.str(req.body.idempotencyKey).slice(0, 64) || null;
 
     // Gửi lại cùng idempotencyKey (mạng chập chờn, bấm 2 lần) thì trả lại giao dịch cũ, không trừ tiền lần nữa
@@ -84,9 +84,6 @@ router.post('/', wrap(async (req, res) => {
     if (amount > PER_TRANSACTION) {
         throw bad('E62', `Mỗi giao dịch tối đa ${money(PER_TRANSACTION)} VND`);
     }
-    if (amount > FACE_THRESHOLD && !faceVerified) {
-        throw forbidden('FACE_REQUIRED', 'Giao dịch trên 10 triệu cần xác thực khuôn mặt');
-    }
 
     const bank = (await db.query('SELECT * FROM banks WHERE code = $1', [bankCode])).rows[0];
     if (!bank) throw bad('INVALID_BANK', 'Ngân hàng không hợp lệ');
@@ -94,6 +91,10 @@ router.post('/', wrap(async (req, res) => {
     if (!receiver) throw notFound(`Không tìm thấy tài khoản tại ${bank.short_name}`);
     if (receiver.internal && receiver.userId === u.id) throw bad('SAME_ACCOUNT', 'Không thể chuyển tiền cho chính tài khoản này');
 
+    // Trên 10 triệu: phải có faceToken do server cấp sau khi so khớp khuôn mặt với ảnh eKYC (không tin cờ từ app).
+    // Kiểm tra khuôn mặt trước PIN để thiếu faceToken thì app quét mặt xong gửi lại, mã PIN chưa bị dùng mất.
+    const faceVerified = amount > FACE_THRESHOLD;
+    if (faceVerified) face.consume(u, req.body.faceToken);
     pin.consume(u, req.body.pinToken);
 
     const run = () => db.tx(async (c) => {

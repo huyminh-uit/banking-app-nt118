@@ -25,6 +25,25 @@
         android:theme="@style/Theme.BankingApp"
         tools:targetApi="31">
 
+        <!-- Thông báo đẩy Firebase: icon chuông, kênh "Biến động số dư" -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_bell" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/primary" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="balance" />
+
+        <service
+            android:name=".push.PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- Màn mở đầu khi bấm vào app -->
         <activity
             android:name=".ui.splash.SplashActivity"

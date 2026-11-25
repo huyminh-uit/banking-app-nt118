@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cập nhật bản mới lên VPS: lấy code mới nhất, cài thư viện, cập nhật bảng, khởi động lại API.
+# Cập nhật bản mới lên VPS: lấy code mới nhất, cài thư viện, cập nhật bảng, build web admin, khởi động lại API.
 # Chạy trên VM:  bash ~/banking-app/backend/scripts/deploy.sh
 # GitHub Actions (.github/workflows/deploy.yml) cũng gọi file này mỗi khi push thay đổi trong backend/.
 set -euo pipefail
@@ -17,6 +17,9 @@ npm ci --omit=dev --no-audit --no-fund
 
 echo "==> Cập nhật cấu trúc CSDL"
 npm run db:init --silent
+
+echo "==> Build trang quản trị (admin-web)"
+(cd ../admin-web && npm ci --include=dev --no-audit --no-fund --silent && npm run build --silent)
 
 echo "==> Khởi động lại API"
 pm2 startOrReload ecosystem.config.js --update-env

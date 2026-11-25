@@ -1,17 +1,20 @@
 package vn.edu.uit.bankingapp.data;
 
-import android.content.Context;
-import android.content.SharedPreferences;
+import android.app.Activity;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
-import java.util.Random;
+
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.data.model.LoanRequest;
 
 /**
  * Khoản vay (màn 71–82): 2 sản phẩm vay, cách tính lịch trả nợ và khoản vay đang có.
- * Hồ sơ vay đã gửi lưu trên máy của người dùng.
+ * Hồ sơ vay, giải ngân, trả nợ xử lý trên server (API /loans); lịch trả nợ ở đây chỉ để xem trước.
  */
 public final class Loans {
 
@@ -126,93 +129,107 @@ public final class Loans {
         return sum;
     }
 
-    // ---------------- Khoản vay đang có (màn 71, 82) ----------------
+    // ---------------- Hồ sơ / khoản vay trên server (màn 71, 77, 82) ----------------
 
-    private static final String PREFS = "loans";
+    private static final List<Dto.Loan> LIST = new ArrayList<>();
 
-    private static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    /** Tải lại danh sách hồ sơ và khoản vay. */
+    public static void refresh(Activity a, Runnable done) {
+        Api.call(a, Api.get().loans(), r -> {
+            LIST.clear();
+            if (r.items != null) LIST.addAll(r.items);
+            done.run();
+        }, e -> {
+            Toast.makeText(a, e.message, Toast.LENGTH_SHORT).show();
+            done.run();
+        });
     }
 
-    /** Khoản vay mẫu: vay tiêu dùng 24 triệu, 12 kỳ, kỳ đầu 15/06/2026, đã trả 5 kỳ. */
-    public static class Active {
-        public final String code = "VAY-26135-0042";
-        public final long amount = 24_000_000L;
-        public final int months = 12;
-        public final double rate = 12;
-        public int paid;
-        public boolean closed;
-        public boolean autoDebit;
+    public static List<Dto.Loan> list() {
+        return new ArrayList<>(LIST);
+    }
 
-        public Calendar first() {
-            Calendar c = Calendar.getInstance();
-            c.clear();
-            c.set(2026, Calendar.JUNE, PAY_DAY);
-            return c;
+    public static boolean isBusiness(Dto.Loan l) {
+        return "business".equals(l.product);
+    }
+
+    /** Gửi hồ sơ vay; verifyToken là mã OTP ký hợp đồng (purpose "confirm"). */
+    public static void submit(Activity a, LoanRequest req, String verifyToken, Api.Ok<Dto.Loan> ok, Api.Fail fail) {
+        Dto.LoanReq b = new Dto.LoanReq();
+        b.product = req.type == BUSINESS ? "business" : "consumer";
+        b.amount = req.amount;
+        b.months = req.months;
+        b.method = req.equalPayment ? "equal" : "declining";
+        b.purpose = req.purpose;
+        b.verifyToken = verifyToken;
+        if (req.type == BUSINESS) {
+            b.collateral = req.collateral == 1 ? "savings" : req.collateral == 2 ? "realestate" : "none";
+            b.business = new Dto.Business();
+            b.business.name = req.bizName;
+            b.business.field = req.bizField;
+            b.business.taxCode = req.taxCode;
+            b.business.revenue = req.revenue;
+            b.income = req.revenue;
+        } else {
+            b.job = req.job;
+            b.income = req.income;
         }
+        Api.call(a, Api.get().applyLoan(b), l -> {
+            LIST.add(0, l);
+            ok.run(l);
+        }, fail);
+    }
 
-        public List<Row> rows() {
-            return schedule(amount, months, rate, false, first());
+    public static void load(Activity a, String code, Api.Ok<Dto.Loan> ok) {
+        Api.call(a, Api.get().loan(code), ok, e -> Toast.makeText(a, e.message, Toast.LENGTH_LONG).show());
+    }
+
+    /** Trả kỳ tiếp theo (pay = true) hoặc tất toán trước hạn. Xong thì cập nhật số dư. */
+    public static void pay(Activity a, String code, boolean settle, String pinToken, Api.Ok<Dto.Loan> ok) {
+        Dto.PinTokenReq body = new Dto.PinTokenReq(pinToken);
+        Api.call(a, settle ? Api.get().settleLoan(code, body) : Api.get().payLoan(code, body), l -> {
+            AccountStore.refresh(a, null);
+            ok.run(l);
+        }, e -> Toast.makeText(a, e.message, Toast.LENGTH_LONG).show());
+    }
+
+    public static void setAutoDebit(Activity a, String code, boolean on, Api.Ok<Dto.Loan> ok, Api.Fail fail) {
+        Api.call(a, Api.get().setAutoDebit(code, new Dto.AutoDebitReq(on)), ok, fail);
+    }
+
+    public static void cancel(Activity a, String code, Api.Ok<Dto.Loan> ok) {
+        Api.call(a, Api.get().cancelLoan(code, new Dto.Ok()), ok,
+                e -> Toast.makeText(a, e.message, Toast.LENGTH_LONG).show());
+    }
+
+    public static String statusText(Dto.Loan l) {
+        switch (l.status == null ? "" : l.status) {
+            case "pending": return "Đang thẩm định";
+            case "active": return l.overdue ? "Quá hạn" : "Đang vay";
+            case "rejected": return "Bị từ chối";
+            case "cancelled": return "Đã huỷ hồ sơ";
+            case "closed": return "Đã tất toán";
+            default: return l.status;
         }
-
-        /** Dư nợ gốc còn lại. */
-        public long remaining() {
-            long sum = 0;
-            List<Row> rows = rows();
-            for (int i = paid; i < rows.size(); i++) sum += rows.get(i).principal;
-            return closed ? 0 : sum;
-        }
-
-        /** Kỳ cần trả tiếp theo, null nếu đã trả hết. */
-        public Row next() {
-            List<Row> rows = rows();
-            return closed || paid >= rows.size() ? null : rows.get(paid);
-        }
     }
 
-    public static Active active(Context c) {
-        Active a = new Active();
-        a.paid = prefs(c).getInt("paid", 5);
-        a.closed = prefs(c).getBoolean("closed", false);
-        a.autoDebit = prefs(c).getBoolean("auto_debit", true);
-        return a;
+    /** "2026-06-15" -> Calendar. */
+    public static Calendar date(String ymd) {
+        Calendar c = Calendar.getInstance();
+        c.clear();
+        if (ymd == null || ymd.length() < 10) return c;
+        c.set(Integer.parseInt(ymd.substring(0, 4)), Integer.parseInt(ymd.substring(5, 7)) - 1,
+                Integer.parseInt(ymd.substring(8, 10)));
+        return c;
     }
 
-    public static void payNext(Context c) {
-        Active a = active(c);
-        prefs(c).edit().putInt("paid", Math.min(a.months, a.paid + 1)).apply();
+    /** "2026-06-15" -> "15/06/2026". */
+    public static String dateText(String ymd) {
+        if (ymd == null || ymd.length() < 10) return "";
+        return ymd.substring(8, 10) + "/" + ymd.substring(5, 7) + "/" + ymd.substring(0, 4);
     }
 
-    public static void close(Context c) {
-        prefs(c).edit().putBoolean("closed", true).apply();
-    }
-
-    public static void setAutoDebit(Context c, boolean on) {
-        prefs(c).edit().putBoolean("auto_debit", on).apply();
-    }
-
-    // ---------------- Hồ sơ vay đã gửi (màn 77) ----------------
-
-    /** Lưu hồ sơ: "mã|loại|số tiền|kỳ hạn|thời gian". */
-    public static void submit(Context c, String code, int type, long amount, int months, String sentAt) {
-        String old = prefs(c).getString("apps", "");
-        String item = code + "|" + type + "|" + amount + "|" + months + "|" + sentAt;
-        prefs(c).edit().putString("apps", old.isEmpty() ? item : old + ";" + item).apply();
-    }
-
-    public static List<String[]> applications(Context c) {
-        List<String[]> list = new ArrayList<>();
-        for (String s : prefs(c).getString("apps", "").split(";")) {
-            String[] p = s.split("\\|");
-            if (p.length == 5) list.add(p);
-        }
-        return list;
-    }
-
-    /** Mã hồ sơ dạng VAY-26288-0071: năm, ngày trong năm, số ngẫu nhiên. */
-    public static String newCode(String prefix) {
-        Calendar now = Calendar.getInstance();
-        return String.format(Locale.US, "%s-%02d%03d-%04d", prefix, now.get(Calendar.YEAR) % 100,
-                now.get(Calendar.DAY_OF_YEAR), new Random().nextInt(10_000));
+    public static void clear() {
+        LIST.clear();
     }
 }

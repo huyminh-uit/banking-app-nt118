@@ -7,18 +7,18 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.ImageViewCompat;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
-
-import java.text.SimpleDateFormat;
-import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Loans;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
@@ -28,8 +28,6 @@ public class LoansActivity extends AppCompatActivity {
     public static void open(Context c) {
         c.startActivity(new Intent(c, LoansActivity.class));
     }
-
-    private final SimpleDateFormat date = new SimpleDateFormat("dd/MM/yyyy", Ui.VI);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,7 +47,7 @@ public class LoansActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        buildMyLoans();
+        Loans.refresh(this, this::buildMyLoans);
     }
 
     private void addProduct(LinearLayout parent, int icon, int color, int soft, String title, String sub, int type) {
@@ -72,34 +70,33 @@ public class LoansActivity extends AppCompatActivity {
         LinearLayout list = findViewById(R.id.myLoans);
         list.removeAllViews();
 
-        Loans.Active a = Loans.active(this);
-        if (!a.closed) {
+        for (Dto.Loan l : Loans.list()) {
+            if ("cancelled".equals(l.status)) continue;
             View card = getLayoutInflater().inflate(R.layout.item_loan, list, false);
-            Loans.Row next = a.next();
-            ((TextView) card.findViewById(R.id.tvTitle)).setText("Vay tiêu dùng · " + a.code);
-            ((TextView) card.findViewById(R.id.tvSub)).setText(next == null ? "Đã trả hết các kỳ"
-                    : "Kỳ tiếp theo " + date.format(next.date.getTime()));
-            ((TextView) card.findViewById(R.id.tvBalance)).setText("Dư nợ " + Format.money(a.remaining()) + " VND");
-            ((TextView) card.findViewById(R.id.tvProgress)).setText(a.paid + "/" + a.months + " kỳ");
-            ((LinearProgressIndicator) card.findViewById(R.id.progress)).setProgressCompat(a.paid * 100 / a.months, false);
-            card.setOnClickListener(v -> startActivity(new Intent(this, LoanDetailActivity.class)));
-            list.addView(card);
-        }
-
-        // Hồ sơ vay đã gửi, đang chờ thẩm định
-        List<String[]> apps = Loans.applications(this);
-        for (int i = apps.size() - 1; i >= 0; i--) {
-            String[] p = apps.get(i);
-            View card = getLayoutInflater().inflate(R.layout.item_loan, list, false);
-            String name = Loans.product(Integer.parseInt(p[1])).name;
-            ((TextView) card.findViewById(R.id.tvTitle)).setText(name + " · " + p[0]);
+            ((TextView) card.findViewById(R.id.tvTitle)).setText(l.productName + " · " + l.code);
             TextView sub = card.findViewById(R.id.tvSub);
-            sub.setText("Đang thẩm định · gửi lúc " + p[4]);
-            sub.setTextColor(Ui.color(this, R.color.warning));
-            ((TextView) card.findViewById(R.id.tvBalance)).setText(Format.money(Long.parseLong(p[2])) + " VND");
-            ((TextView) card.findViewById(R.id.tvProgress)).setText(p[3] + " tháng");
-            card.findViewById(R.id.progress).setVisibility(View.GONE);
-            card.setClickable(false);
+            TextView balance = card.findViewById(R.id.tvBalance);
+            TextView progress = card.findViewById(R.id.tvProgress);
+            LinearProgressIndicator bar = card.findViewById(R.id.progress);
+            if ("active".equals(l.status)) {
+                sub.setText(l.next == null ? "Đã trả hết các kỳ"
+                        : (l.overdue ? "Quá hạn kỳ " : "Kỳ tiếp theo ") + Loans.dateText(l.next.dueDate));
+                if (l.overdue) sub.setTextColor(Ui.color(this, R.color.danger));
+                balance.setText("Dư nợ " + Format.money(l.remainingPrincipal) + " VND");
+                progress.setText(l.paidPeriods + "/" + l.months + " kỳ");
+                bar.setProgressCompat(l.paidPeriods * 100 / Math.max(1, l.months), false);
+                card.setOnClickListener(v -> LoanDetailActivity.open(this, l.code));
+            } else {
+                bar.setVisibility(View.GONE);
+                balance.setText(Format.money(l.amount) + " VND");
+                progress.setText(l.months + " tháng");
+                int color = "pending".equals(l.status) ? R.color.warning
+                        : "rejected".equals(l.status) ? R.color.danger : R.color.text_secondary;
+                sub.setText(Loans.statusText(l) + ("pending".equals(l.status) ? " · gửi lúc " + Format.dateTime(l.createdAt) : ""));
+                sub.setTextColor(Ui.color(this, color));
+                if ("closed".equals(l.status)) card.setOnClickListener(v -> LoanDetailActivity.open(this, l.code));
+                else card.setOnClickListener(v -> showApplication(l));
+            }
             list.addView(card);
         }
 
@@ -110,5 +107,24 @@ public class LoansActivity extends AppCompatActivity {
             tv.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), 0, Ui.dp(this, 4));
             list.addView(tv);
         }
+    }
+
+    /** Hồ sơ chưa giải ngân: đang thẩm định thì cho huỷ, bị từ chối thì xem lý do. */
+    private void showApplication(Dto.Loan l) {
+        String msg = "Số tiền: " + Format.money(l.amount) + " VND\nKỳ hạn: " + l.months + " tháng\nLãi suất: "
+                + Loans.rateText(l.rate) + (l.collateral != null ? "\nTài sản đảm bảo: " + l.collateral : "");
+        MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this).setTitle("Hồ sơ " + l.code);
+        if ("rejected".equals(l.status)) {
+            b.setMessage(msg + "\n\nLý do từ chối: " + (l.reason == null ? "—" : l.reason)
+                    + "\n\nBạn có thể bổ sung thông tin và gửi hồ sơ mới.").setPositiveButton("Đóng", null);
+        } else {
+            b.setMessage(msg + "\n\nHồ sơ đang được thẩm định trong 1–2 ngày làm việc.")
+                    .setNegativeButton("Huỷ hồ sơ", (d, w) -> Loans.cancel(this, l.code, x -> {
+                        Toast.makeText(this, "Đã huỷ hồ sơ " + l.code, Toast.LENGTH_SHORT).show();
+                        Loans.refresh(this, this::buildMyLoans);
+                    }))
+                    .setPositiveButton("Đóng", null);
+        }
+        b.show();
     }
 }

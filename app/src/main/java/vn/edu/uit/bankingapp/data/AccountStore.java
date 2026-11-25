@@ -92,6 +92,12 @@ public final class AccountStore {
         persist();
     }
 
+    public static void setEkycStatus(String value) {
+        if (value == null) return;
+        ekycStatus = value;
+        persist();
+    }
+
     /** Sau mỗi giao dịch backend trả về số dư mới. */
     public static void setBalance(long value) {
         balance = value;
@@ -136,6 +142,10 @@ public final class AccountStore {
         unread = 0;
         recent = new ArrayList<>();
         profile = null;
+        // Dữ liệu tải từ server của tài khoản cũ
+        Cards.clear();
+        Wallets.clear();
+        Loans.clear();
         if (prefs != null) prefs.edit().clear().apply();
     }
 

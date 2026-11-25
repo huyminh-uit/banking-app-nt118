@@ -22,6 +22,7 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 
 
 import vn.edu.uit.bankingapp.data.api.TokenStore;
+import vn.edu.uit.bankingapp.push.Push;
 import vn.edu.uit.bankingapp.ui.OfflineActivity;
 import vn.edu.uit.bankingapp.ui.Session;
 import vn.edu.uit.bankingapp.ui.home.HomeFragment;
@@ -87,6 +88,9 @@ public class MainActivity extends AppCompatActivity {
 
         // Màn 46: 5 phút không thao tác thì hết phiên
         Session.start(this);
+
+        // Gửi FCM token cho backend để nhận thông báo khi đã tắt app
+        Push.register(this);
 
         cm = getSystemService(ConnectivityManager.class);
         if (cm != null) cm.registerDefaultNetworkCallback(networkCallback);

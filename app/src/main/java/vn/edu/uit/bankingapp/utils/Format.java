@@ -23,4 +23,16 @@ public class Format {
     public static String signedMoney(long amount, boolean isIn) {
         return (isIn ? "+" : "−") + money(amount);
     }
+
+    // Giờ ISO của server "2026-11-12T03:05:00Z" -> "10:05 · 12/11/2026" (giờ Việt Nam)
+    public static String dateTime(String iso) {
+        if (iso == null) return "";
+        try {
+            java.time.ZonedDateTime z = java.time.Instant.parse(iso).atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+            return String.format(Locale.US, "%02d:%02d · %02d/%02d/%04d", z.getHour(), z.getMinute(),
+                    z.getDayOfMonth(), z.getMonthValue(), z.getYear());
+        } catch (Exception e) {
+            return "";
+        }
+    }
 }

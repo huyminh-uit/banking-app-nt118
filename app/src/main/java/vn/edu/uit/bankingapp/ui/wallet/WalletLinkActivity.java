@@ -39,7 +39,7 @@ public class WalletLinkActivity extends AppCompatActivity {
 
     private final ActivityResultLauncher<Intent> otp = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
-                if (r.getResultCode() == RESULT_OK) done();
+                if (r.getResultCode() == RESULT_OK) link(OtpActivity.token(r.getData()));
             });
 
     @Override
@@ -78,9 +78,16 @@ public class WalletLinkActivity extends AppCompatActivity {
                 "Mã 6 số đã gửi đến %s để xác nhận liên kết tài khoản với " + wallet.name + ".")));
     }
 
+    private void link(String verifyToken) {
+        findViewById(R.id.btnAgree).setEnabled(false);
+        Wallets.link(this, wallet.key, limit, verifyToken, ok -> {
+            if (ok) done();
+            else findViewById(R.id.btnAgree).setEnabled(true);
+        });
+    }
+
     /** Màn 87: liên kết thành công. */
     private void done() {
-        Wallets.link(this, wallet.key, limit);
 
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.title = "Liên kết thành công";
