@@ -4557,7 +4557,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Hoàn 5% hoá đơn điện tháng 12\",\n  \"summary\": \"Thanh toán tiền điện qua app trong tháng 12, hoàn tối đa 50.000 VND.\",\n  \"body\": \"Áp dụng cho khách hàng đã xác thực CCCD. Mỗi khách hàng được hoàn 1 lần.\",\n  \"category\": \"payment\",\n  \"startsOn\": \"2026-12-01\",\n  \"endsOn\": \"2026-12-31\",\n  \"notify\": true\n}"
+              "raw": "{\n  \"title\": \"Hoàn 5% hoá đơn điện tháng 12\",\n  \"summary\": \"Thanh toán tiền điện qua app trong tháng 12, hoàn tối đa 50.000 VND.\",\n  \"body\": \"Áp dụng cho khách hàng đã xác thực CCCD. Mỗi khách hàng được hoàn 1 lần.\",\n  \"category\": \"payment\",\n  \"startsOn\": \"2026-12-01\",\n  \"endsOn\": \"2026-12-31\",\n  \"notify\": true,\n  \"reward\": {\n    \"applyTo\": \"electric\",\n    \"percent\": 5,\n    \"maxPerTx\": 50000,\n    \"perCustomer\": 1,\n    \"budget\": 5000000\n  }\n}"
             },
             "auth": {
               "type": "bearer",

@@ -616,6 +616,28 @@ CREATE TABLE IF NOT EXISTS promotions (
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
+-- Phần hoàn tiền của chương trình ưu đãi. apply_to để trống = chương trình chỉ là thông báo, không hoàn tiền.
+-- Tiền hoàn lấy từ ngân sách (budget) mà kiểm soát viên đã duyệt cho chương trình; spent = số đã chi.
+ALTER TABLE promotions ADD COLUMN IF NOT EXISTS apply_to VARCHAR(10);      -- bill | electric | water | internet | tv | topup
+ALTER TABLE promotions ADD COLUMN IF NOT EXISTS percent NUMERIC(4,1);       -- % hoàn trên số tiền thanh toán
+ALTER TABLE promotions ADD COLUMN IF NOT EXISTS max_per_tx BIGINT;          -- hoàn tối đa cho 1 giao dịch
+ALTER TABLE promotions ADD COLUMN IF NOT EXISTS per_customer INT;           -- số lần hoàn tối đa cho 1 khách
+ALTER TABLE promotions ADD COLUMN IF NOT EXISTS budget BIGINT;              -- tổng ngân sách chương trình
+ALTER TABLE promotions ADD COLUMN IF NOT EXISTS spent BIGINT NOT NULL DEFAULT 0;
+
+-- Mỗi lần hoàn tiền của 1 chương trình (để đếm số lần của từng khách và đối chiếu số đã chi)
+CREATE TABLE IF NOT EXISTS promotion_rewards (
+    id            BIGSERIAL PRIMARY KEY,
+    promotion_id  BIGINT      NOT NULL REFERENCES promotions(id),
+    user_id       BIGINT      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount        BIGINT      NOT NULL CHECK (amount > 0),
+    base_amount   BIGINT      NOT NULL,                  -- số tiền của giao dịch được hoàn
+    source_ref    VARCHAR(20) NOT NULL,                  -- mã giao dịch thanh toán được hoàn
+    tx_id         BIGINT      REFERENCES transactions(id),  -- bút toán cộng tiền hoàn vào tài khoản
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_promo_rewards ON promotion_rewards(promotion_id, user_id);
+
 -- Nhật ký hỏi đáp của Trợ lý AI (để ngân hàng giám sát chất lượng trả lời); helpful = đánh giá của khách
 CREATE TABLE IF NOT EXISTS assistant_logs (
     id         BIGSERIAL PRIMARY KEY,

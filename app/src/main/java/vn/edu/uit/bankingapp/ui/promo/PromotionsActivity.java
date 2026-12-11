@@ -15,6 +15,7 @@ import java.util.List;
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.api.Api;
 import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
@@ -65,12 +66,23 @@ public class PromotionsActivity extends AppCompatActivity {
             ((TextView) card.findViewById(R.id.tvDate)).setText("Áp dụng " + dmy(p.startsOn) + " – " + dmy(p.endsOn));
             card.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                     .setTitle(p.title)
-                    .setMessage(p.body + "\n\nThời gian áp dụng: " + dmy(p.startsOn) + " – " + dmy(p.endsOn)
+                    .setMessage(p.body + rewardText(p.reward) + "\n\nThời gian áp dụng: " + dmy(p.startsOn) + " – " + dmy(p.endsOn)
                             + "\nMã chương trình: " + p.code)
                     .setPositiveButton("Đóng", null)
                     .show());
             list.addView(card);
         }
+    }
+
+    /**
+     * Dòng mức hoàn tiền trong hộp chi tiết, ví dụ "Hoàn 5% cho hoá đơn điện, tối đa 50.000 VND mỗi giao dịch, 1 lần
+     * mỗi khách hàng". Chương trình không hoàn tiền thì trả chuỗi rỗng.
+     */
+    private static String rewardText(Dto.PromoReward w) {
+        if (w == null) return "";
+        String pct = w.percent == Math.floor(w.percent) ? String.valueOf((long) w.percent) : String.valueOf(w.percent).replace('.', ',');
+        return "\n\nHoàn " + pct + "% cho " + w.applyToName.toLowerCase(Ui.VI) + ", tối đa " + Format.money(w.maxPerTx)
+                + " VND mỗi giao dịch, " + w.perCustomer + " lần mỗi khách hàng. Tiền hoàn được cộng vào tài khoản ngay sau khi thanh toán.";
     }
 
     /** "2026-12-01" -> "01/12/2026" */

@@ -326,6 +326,7 @@ public class TopUpActivity extends AppCompatActivity {
             s.row("Số dư còn lại", Format.money(r.balance) + " VND");
         }
         s.row("Mã giao dịch", txCode);
+        if (r.reward != null) s.row("Hoàn tiền ưu đãi", "+" + Format.money(r.reward.amount) + " VND");
         s.shareText = "Đã nạp " + Format.money(r.faceValue) + " VND vào số " + phone + ". Mã giao dịch: " + txCode;
         s.secondaryText = "Nạp tiếp";
         s.secondaryAction = ResultActivity.ACTION_BACK;

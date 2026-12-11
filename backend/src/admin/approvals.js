@@ -157,10 +157,13 @@ const EXEC = {
     async promotion(c, a, checker) {
         const p = a.payload;
         const code = 'UD' + a.code.slice(2).replace('-', '');
+        const w = p.reward || {};   // chương trình không hoàn tiền thì 4 cột này để trống
         await c.query(
-            `INSERT INTO promotions (code, title, summary, body, category, starts_on, ends_on, created_by, approved_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-            [code, p.title, p.summary, p.body, p.category, p.startsOn, p.endsOn, a.maker_id, checker.id]);
+            `INSERT INTO promotions (code, title, summary, body, category, starts_on, ends_on, created_by, approved_by,
+                apply_to, percent, max_per_tx, per_customer, budget)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+            [code, p.title, p.summary, p.body, p.category, p.startsOn, p.endsOn, a.maker_id, checker.id,
+                w.applyTo || null, w.percent || null, w.maxPerTx || null, w.perCustomer || null, w.budget || null]);
         let sent = 0;
         if (p.notify) {
             sent = (await c.query(`INSERT INTO notifications (user_id, type, title, body, icon)

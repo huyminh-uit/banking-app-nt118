@@ -26,6 +26,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputEditText;
 
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,6 +35,7 @@ import retrofit2.Call;
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
@@ -85,6 +88,11 @@ public class BillPaymentActivity extends AppCompatActivity {
     private Dto.Bill bill;          // hoá đơn đang hiện
     /** Đang tự điền mã khách hàng bằng code, TextWatcher bỏ qua để không tra cứu thừa. */
     private boolean settingCode = false;
+    /**
+     * Nhà cung cấp do người dùng tự chọn trong danh sách. null = chưa chọn, app tự điền theo hoá đơn tra được.
+     * Đã chọn thì hoá đơn của nhà cung cấp khác không được hiện ra dưới tên nhà cung cấp này.
+     */
+    private String pickedProvider;
 
     private MaterialAutoCompleteTextView edtProvider;
     private TextInputEditText edtCode;
@@ -154,6 +162,11 @@ public class BillPaymentActivity extends AppCompatActivity {
             }
         });
 
+        // Đổi nhà cung cấp thì tra lại, hoá đơn của nhà cung cấp cũ không được nằm lại trên màn
+        edtProvider.setOnItemClickListener((parent, v, pos, id) -> {
+            pickedProvider = services[current].providers[pos];
+            lookup();
+        });
         btnPay.setOnClickListener(v -> confirmPay());
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 
@@ -177,13 +190,18 @@ public class BillPaymentActivity extends AppCompatActivity {
         Service sv = services[index];
         edtProvider.setSimpleItems(sv.providers);
         edtProvider.setText(sv.providers[0], false);
+        pickedProvider = null;
         setCode("");
         showBill(null, null);
 
         // Điền sẵn mã khách hàng của hoá đơn đứng tên mình (nếu có)
         Api.call(this, Api.get().myBills(sv.code), list -> {
             if (current != index || list.isEmpty() || !code().isEmpty()) return;
+            // Còn nhiều kỳ chưa trả thì đưa kỳ có hạn sớm nhất lên trước (kỳ quá hạn phải trả trước)
             Dto.Bill b = list.get(0);
+            for (Dto.Bill x : list) {
+                if (!x.paid && (b.paid || x.dueDate.compareTo(b.dueDate) < 0)) b = x;
+            }
             setCode(b.customerCode);
             showBill(b, null);
         }, e -> { });
@@ -222,7 +240,13 @@ public class BillPaymentActivity extends AppCompatActivity {
         pendingLookup = () -> {
             lookupCall = Api.get().lookupBill(services[index].code, c);
             Api.call(this, lookupCall, b -> {
-                if (index == current && c.equals(code())) showBill(b, null);
+                if (index != current || !c.equals(code())) return;
+                if (pickedProvider != null && !pickedProvider.equals(b.provider)) {
+                    showBill(null, "Không tìm thấy hoá đơn của mã " + c + " tại " + pickedProvider
+                            + ". Kiểm tra lại nhà cung cấp hoặc mã khách hàng.");
+                    return;
+                }
+                showBill(b, null);
             }, e -> {
                 if (index == current && c.equals(code())) showBill(null, e.message);
             });
@@ -252,13 +276,25 @@ public class BillPaymentActivity extends AppCompatActivity {
         showAutopay(b);
         tvBillTotal.setText(Format.money(b.amount) + " VND");
 
-        tvStatus.setText(b.paid ? "Đã thanh toán" : "Chưa thanh toán");
-        tvStatus.setTextColor(color(b.paid ? R.color.success : R.color.warning));
+        // Chưa trả mà đã qua hạn thì báo đỏ "Quá hạn" kèm số ngày trễ
+        long late = b.paid ? 0 : daysLate(b.dueDate);
+        tvStatus.setText(b.paid ? "Đã thanh toán" : late > 0 ? "Quá hạn " + late + " ngày" : "Chưa thanh toán");
+        tvStatus.setTextColor(color(b.paid ? R.color.success : late > 0 ? R.color.danger : R.color.warning));
         tvStatus.setBackgroundTintList(ColorStateList.valueOf(
-                color(b.paid ? R.color.success_soft : R.color.warning_soft)));
+                color(b.paid ? R.color.success_soft : late > 0 ? R.color.danger_soft : R.color.warning_soft)));
 
         btnPay.setEnabled(!b.paid);
         btnPay.setText(b.paid ? "Đã thanh toán" : "Thanh toán " + Format.money(b.amount) + " VND");
+    }
+
+    /** Số ngày đã trễ so với hạn thanh toán "2026-11-20" (tính theo ngày Việt Nam); chưa tới hạn thì trả 0. */
+    private static long daysLate(String due) {
+        try {
+            long d = ChronoUnit.DAYS.between(LocalDate.parse(due.substring(0, 10)), LocalDate.now(Transaction.VN));
+            return Math.max(0, d);
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 
     /** "2026-11-20" -> "20/11/2026" */
@@ -351,6 +387,8 @@ public class BillPaymentActivity extends AppCompatActivity {
             s.row("Số dư còn lại", Format.money(r.balance) + " VND");
         }
         s.row("Mã giao dịch", txCode);
+        // Có ưu đãi hoàn tiền đang chạy: server đã cộng tiền hoàn vào tài khoản, số dư ở trên là số sau khi hoàn
+        if (r.reward != null) s.row("Hoàn tiền ưu đãi", "+" + Format.money(r.reward.amount) + " VND");
         // Tự động thanh toán kỳ sau: máy chủ tự trích từ tài khoản khi có hoá đơn mới của mã khách hàng này
         s.autoPayKey = b.service + "|" + b.customerCode;
         s.shareText = "Đã thanh toán " + b.serviceName.toLowerCase(Ui.VI) + " " + Format.money(b.amount)

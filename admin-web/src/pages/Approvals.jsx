@@ -9,7 +9,7 @@
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { can } from '../session.js';
-import { vnd, dateTime, ago, APPROVAL } from '../format.js';
+import { vnd, money, dateTime, ago, APPROVAL, APPLY_TO } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Rows, StatusBadge, Badge, Button, Tabs, Pager, ReasonModal, FormModal, Note, toast, useLoad } from '../ui.jsx';
 
 /** Loại hồ sơ gốc của yêu cầu → trang để mở xem hồ sơ đó. */
@@ -55,6 +55,10 @@ function Detail({ id }) {
                             p.title && [a.type === 'promotion' ? 'Tên chương trình' : 'Tiêu đề thông báo', p.title],
                             p.summary && ['Mô tả ngắn', p.summary], p.body && [a.type === 'promotion' ? 'Nội dung chi tiết' : 'Nội dung thông báo', p.body],
                             p.startsOn && ['Thời gian áp dụng', `${p.startsOn.split('-').reverse().join('/')} – ${p.endsOn.split('-').reverse().join('/')}`],
+                            a.type === 'promotion' && ['Hoàn tiền tự động', p.reward
+                                ? `${String(p.reward.percent).replace('.', ',')}% cho ${APPLY_TO[p.reward.applyTo] || p.reward.applyTo}, tối đa ${money(p.reward.maxPerTx)} ₫ mỗi giao dịch, ${p.reward.perCustomer} lần mỗi khách`
+                                : 'Không (chương trình chỉ để thông báo)'],
+                            a.type === 'promotion' && p.reward && ['Ngân sách chương trình', <b>{vnd(p.reward.budget)}</b>],
                             a.type === 'promotion' && ['Gửi thông báo cho khách', p.notify ? 'Có' : 'Không'],
                             p.key && ['Tham số', <span className="mono">{p.key}</span>], p.key && ['Giá trị', <>{String(p.old)} → <b>{String(p.value)}</b></>],
                             ['Nhận xét của người lập', a.makerNote]

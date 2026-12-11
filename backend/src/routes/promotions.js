@@ -3,6 +3,7 @@ const express = require('express');
 const db = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { wrap } = require('../middleware/error');
+const cashback = require('../services/cashback');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -12,7 +13,11 @@ const CATEGORIES = { card: 'Thẻ', loan: 'Vay', savings: 'Tiết kiệm', payme
 /** Chương trình ưu đãi trả cho app / web nội bộ. */
 const json = (p) => ({
     id: p.id, code: p.code, title: p.title, summary: p.summary, body: p.body, category: p.category,
-    categoryName: CATEGORIES[p.category] || CATEGORIES.other, startsOn: p.starts_on, endsOn: p.ends_on, status: p.status
+    categoryName: CATEGORIES[p.category] || CATEGORIES.other, startsOn: p.starts_on, endsOn: p.ends_on, status: p.status,
+    // phần hoàn tiền; reward = null là chương trình chỉ để thông báo
+    reward: p.apply_to ? {
+        applyTo: p.apply_to, applyToName: cashback.APPLY[p.apply_to], percent: p.percent, maxPerTx: p.max_per_tx, perCustomer: p.per_customer
+    } : null
 });
 
 /** Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD). */

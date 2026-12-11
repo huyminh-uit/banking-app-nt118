@@ -2,17 +2,24 @@
  * Chương trình ưu đãi hiện ở mục Ưu đãi trên app. Nhân viên soạn chương trình (tên, mô tả, nội dung, thời gian áp
  * dụng) rồi trình duyệt; được duyệt thì app tự hiện trong đúng khoảng ngày đã đặt, hết ngày tự ẩn. Có thể kết thúc
  * sớm 1 chương trình đang chạy.
+ * Chương trình có thể kèm phần hoàn tiền tự động: chọn loại thanh toán được hoàn, % hoàn, trần mỗi giao dịch, số lần
+ * mỗi khách và tổng ngân sách. Kiểm soát viên duyệt là duyệt cả mức chi này. Khách thanh toán đúng loại thì server tự
+ * hoàn vào tài khoản, chi hết ngân sách thì chương trình tự kết thúc.
  */
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { can } from '../session.js';
-import { date, dateTime, todayVN } from '../format.js';
+import { date, dateTime, todayVN, money } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Badge, Button, ReasonModal, FormModal, Note, toast, useLoad } from '../ui.jsx';
 
 /** Nhóm ưu đãi. App hiện tên nhóm thành nhãn nhỏ trên thẻ ưu đãi. */
 const CATEGORY = { card: 'Thẻ', loan: 'Vay', savings: 'Tiết kiệm', payment: 'Thanh toán', other: 'Khác' };
 /** Tình trạng hiển thị của chương trình → [màu nhãn, chữ]. Server tính sẵn theo ngày hiện tại. */
-const PHASE = { live: ['green', 'Đang hiển thị trên app'], upcoming: ['blue', 'Chưa tới ngày bắt đầu'], expired: ['gray', 'Hết thời hạn'], ended: ['red', 'Đã kết thúc sớm'] };
+const PHASE = { live: ['green', 'Đang hiển thị trên app'], upcoming: ['blue', 'Chưa tới ngày bắt đầu'], expired: ['gray', 'Hết thời hạn'], ended: ['red', 'Đã kết thúc sớm'],
+    exhausted: ['gray', 'Đã chi hết ngân sách'] };
+/** Loại thanh toán được hoàn tiền (giữ giống APPLY ở backend/src/services/cashback.js). */
+const APPLY = { bill: 'Mọi hoá đơn', electric: 'Hoá đơn điện', water: 'Hoá đơn nước', internet: 'Cước Internet', tv: 'Cước truyền hình',
+    topup: 'Nạp tiền điện thoại' };
 
 /** Cộng n ngày vào ngày dạng YYYY-MM-DD. Tính theo UTC để không bị lệch 1 ngày do múi giờ. */
 function addDays(day, n) {
@@ -26,12 +33,16 @@ function addDays(day, n) {
  * duyệt, mọi khách nhận thêm 1 thông báo trong app.
  */
 function Compose({ onClose, onDone }) {
-    const [f, setF] = useState({ title: '', summary: '', body: '', category: 'payment', startsOn: todayVN(), endsOn: addDays(todayVN(), 30), notify: true, note: '' });
+    const [f, setF] = useState({ title: '', summary: '', body: '', category: 'payment', startsOn: todayVN(), endsOn: addDays(todayVN(), 30), notify: true, note: '',
+        applyTo: '', percent: '5', maxPerTx: '50000', perCustomer: '1', budget: '5000000' });
     const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
     return (
         <FormModal wide title="Lập chương trình ưu đãi" confirmText="Trình phê duyệt" onClose={onClose}
             onSubmit={async () => {
-                const r = await api('/promotions', { method: 'POST', body: f });
+                // không chọn loại thanh toán thì chương trình chỉ là thông báo, không gửi phần hoàn tiền
+                const reward = f.applyTo ? { applyTo: f.applyTo, percent: Number(f.percent), maxPerTx: Number(f.maxPerTx),
+                    perCustomer: Number(f.perCustomer), budget: Number(f.budget) } : null;
+                const r = await api('/promotions', { method: 'POST', body: { ...f, reward } });
                 toast('Đã trình ' + r.approvalCode);
                 onDone();
             }}>
@@ -51,10 +62,24 @@ function Compose({ onClose, onDone }) {
                         </select></label>
                     <label className="field"><span>Ngày bắt đầu</span><input type="date" value={f.startsOn} onChange={set('startsOn')} /></label>
                     <label className="field"><span>Ngày kết thúc</span><input type="date" value={f.endsOn} min={f.startsOn} onChange={set('endsOn')} /></label>
+                    <label className="field"><span>Hoàn tiền tự động</span>
+                        <select value={f.applyTo} onChange={set('applyTo')}>
+                            <option value="">Không hoàn tiền (chỉ thông báo)</option>
+                            {Object.entries(APPLY).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+                        </select></label>
+                    {f.applyTo && (
+                        <div className="grid-2">
+                            <label className="field"><span>Tỷ lệ hoàn (%)</span><input type="number" min="0.5" max="50" step="0.5" value={f.percent} onChange={set('percent')} /></label>
+                            <label className="field"><span>Tối đa mỗi giao dịch (VND)</span><input type="number" min="1000" step="1000" value={f.maxPerTx} onChange={set('maxPerTx')} /></label>
+                            <label className="field"><span>Số lần mỗi khách</span><input type="number" min="1" max="100" value={f.perCustomer} onChange={set('perCustomer')} /></label>
+                            <label className="field"><span>Ngân sách chương trình (VND)</span><input type="number" min="1000" step="100000" value={f.budget} onChange={set('budget')} /></label>
+                        </div>
+                    )}
                     <label className="check"><input type="checkbox" checked={f.notify} onChange={set('notify')} /> Gửi thông báo cho khách hàng khi được duyệt</label>
                     <label className="field"><span>Ghi chú cho người duyệt (không bắt buộc)</span>
                         <textarea rows={2} value={f.note} maxLength={300} onChange={set('note')} /></label>
-                    <Note>Chương trình chỉ hiện trên app sau khi Kiểm soát viên chấp thuận, trong khoảng thời gian đã chọn.</Note>
+                    <Note>Chương trình chỉ hiện trên app sau khi Kiểm soát viên chấp thuận, trong khoảng thời gian đã chọn.
+                        {f.applyTo && ' Tiền hoàn trích từ ngân sách chương trình; chi hết ngân sách thì chương trình tự kết thúc.'}</Note>
                 </div>
             </div>
         </FormModal>
@@ -86,7 +111,9 @@ export default function Promotions() {
                             <React.Fragment key={p.id}>
                                 <tr className="clickable" onClick={() => setOpen(open === p.id ? null : p.id)}>
                                     <td className="mono">{p.code}</td>
-                                    <td className="wrap"><b>{p.title}</b><div className="muted small">{p.summary}</div></td>
+                                    <td className="wrap"><b>{p.title}</b><div className="muted small">{p.summary}</div>
+                                        {p.reward && <div className="small">Hoàn {String(p.reward.percent).replace('.', ',')}% {APPLY[p.reward.applyTo].toLowerCase()}, tối đa {money(p.reward.maxPerTx)} ₫/giao dịch,
+                                            {' '}{p.reward.perCustomer} lần/khách · đã chi <b>{money(p.spent)}</b> / {money(p.budget)} ₫ ({p.rewardCount} lượt)</div>}</td>
                                     <td>{CATEGORY[p.category] || p.category}</td>
                                     <td>{date(p.startsOn)} – {date(p.endsOn)}</td>
                                     <td><Badge tone={PHASE[p.phase][0]}>{PHASE[p.phase][1]}</Badge>{p.endedAt && <div className="muted small">{dateTime(p.endedAt)}</div>}</td>

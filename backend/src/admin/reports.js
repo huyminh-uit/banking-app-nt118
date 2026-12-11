@@ -11,7 +11,7 @@ const router = express.Router();
 router.use('/reports', can('reports.view'));
 
 const TYPE = { transfer: 'Chuyển khoản', bill: 'Thanh toán hoá đơn', topup: 'Nạp điện thoại', savings: 'Tiết kiệm', bonus: 'Tặng thưởng',
-    loan: 'Khoản vay', wallet: 'Ví điện tử', refund: 'Hoàn tiền', card: 'Thẻ' };
+    loan: 'Khoản vay', wallet: 'Ví điện tử', refund: 'Hoàn tiền', cashback: 'Hoàn tiền ưu đãi', card: 'Thẻ' };
 
 /**
  * Gom số liệu báo cáo cuối ngày cho 1 ngày (theo giờ Việt Nam): giao dịch theo loại và chiều, khách hàng mới, eKYC,

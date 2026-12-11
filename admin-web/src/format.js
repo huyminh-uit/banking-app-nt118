@@ -52,7 +52,10 @@ export const CASE = { open: 'Mới tiếp nhận', processing: 'Đang xử lý',
 export const ALERT = { open: 'Chờ xem xét', cleared: 'Hợp lệ', confirmed: 'Xác nhận rủi ro' };
 export const SEVERITY = { high: 'Cao', medium: 'Trung bình', low: 'Thấp' };
 export const TX_TYPE = { transfer: 'Chuyển khoản', bill: 'Hoá đơn', topup: 'Nạp ĐT', savings: 'Tiết kiệm', bonus: 'Quà tặng',
-    deposit: 'Nộp tiền', loan: 'Khoản vay', wallet: 'Ví điện tử', refund: 'Hoàn tiền' };
+    deposit: 'Nộp tiền', loan: 'Khoản vay', wallet: 'Ví điện tử', refund: 'Hoàn tiền', cashback: 'Hoàn tiền ưu đãi' };
+/** Loại thanh toán được hoàn tiền theo chương trình ưu đãi. */
+export const APPLY_TO = { bill: 'mọi hoá đơn', electric: 'hoá đơn điện', water: 'hoá đơn nước', internet: 'cước Internet', tv: 'cước truyền hình',
+    topup: 'nạp tiền điện thoại' };
 export const LOGIN_RESULT = { ok: 'Thành công', wrong_password: 'Sai mật khẩu', wrong_totp: 'Sai mã 2 bước', locked: 'Đang bị khoá',
     inactive: 'Tài khoản vô hiệu', unknown_user: 'Không có tài khoản' };
 

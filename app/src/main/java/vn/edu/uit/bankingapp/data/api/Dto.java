@@ -307,6 +307,7 @@ public final class Dto {
         public CardTx cardTransaction;
         public Bill bill;
         public long balance;
+        public Cashback reward;              // null nếu không có ưu đãi hoàn tiền nào áp dụng
     }
 
     /** Đăng ký tự động thanh toán hoá đơn của 1 mã khách hàng. */
@@ -348,6 +349,7 @@ public final class Dto {
         public CardTx cardTransaction;
         public long balance, faceValue, price, discount;
         public String phone, carrier;
+        public Cashback reward;              // null nếu không có ưu đãi hoàn tiền nào áp dụng
     }
 
     // ---------- Tiết kiệm ----------
@@ -530,6 +532,21 @@ public final class Dto {
     public static class Promotion implements Serializable {
         public long id;
         public String code, title, summary, body, category, categoryName, startsOn, endsOn, status;
+        public PromoReward reward;           // null: chương trình chỉ để thông báo, không hoàn tiền
+    }
+
+    /** Mức hoàn tiền của 1 chương trình ưu đãi. */
+    public static class PromoReward implements Serializable {
+        public String applyTo, applyToName;  // loại thanh toán được hoàn (bill, electric, topup...) và tên hiển thị
+        public double percent;
+        public long maxPerTx;
+        public int perCustomer;
+    }
+
+    /** Khoản tiền được hoàn ngay sau 1 lần thanh toán (server tự tính theo chương trình đang chạy). */
+    public static class Cashback {
+        public long amount;
+        public String code, title, txCode;
     }
 
     public static class CreditRes {

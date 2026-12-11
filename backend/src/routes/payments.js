@@ -15,6 +15,7 @@ const ledger = require('../services/ledger');
 const notify = require('../services/notify');
 const limits = require('../services/limits');
 const credit = require('../services/credit');
+const cashback = require('../services/cashback');
 const { txCode, money } = require('../utils/format');
 const { bad, notFound, conflict } = require('../utils/errors');
 const { requireAuth } = require('../middleware/auth');
@@ -43,11 +44,14 @@ router.get('/bills', wrap(async (req, res) => {
         params.push(req.query.service);
         where += ' AND service = $2';
     }
-    const r = await db.query(`SELECT * FROM bills WHERE ${where} ORDER BY paid_at IS NOT NULL, due_date DESC`, params);
+    const r = await db.query(`SELECT * FROM bills WHERE ${where} ORDER BY paid_at IS NOT NULL, CASE WHEN paid_at IS NULL THEN due_date END, due_date DESC`, params);
     res.json(r.rows.map(billJson));
 }));
 
-/** GET /payments/bills/lookup?service=electric&customerCode=PE0400123456 — tra hoá đơn mới nhất của mã khách hàng. */
+/**
+ * GET /payments/bills/lookup?service=electric&customerCode=PE0400123456 — tra hoá đơn của mã khách hàng.
+ * Còn kỳ chưa trả thì trả về kỳ có hạn sớm nhất (kỳ quá hạn trước), trả hết rồi thì trả về kỳ mới nhất.
+ */
 router.get('/bills/lookup', wrap(async (req, res) => {
     const service = req.query.service;
     if (!SERVICES[service]) throw bad('INVALID_SERVICE', 'Loại hoá đơn không hợp lệ');
@@ -55,7 +59,7 @@ router.get('/bills/lookup', wrap(async (req, res) => {
     if (code.length < 6) throw bad('INVALID_CODE', 'Mã khách hàng không hợp lệ');
     const r = await db.query(
         `SELECT * FROM bills WHERE service = $1 AND customer_code = $2
-         ORDER BY paid_at IS NOT NULL, due_date DESC LIMIT 1`, [service, code]);
+         ORDER BY paid_at IS NOT NULL, CASE WHEN paid_at IS NULL THEN due_date END, due_date DESC LIMIT 1`, [service, code]);
     if (!r.rows.length) throw notFound('Không tìm thấy hoá đơn của mã khách hàng này');
     res.json(billJson(r.rows[0]));
 }));
@@ -76,7 +80,8 @@ async function settle(c, u, bill, { cardId = null, auto = false } = {}) {
     if (cardId) {
         const r = await credit.charge(c, u.id, cardId, bill.amount, { merchant: bill.provider, note });
         const paid = (await c.query('UPDATE bills SET paid_card_tx_id = $1, paid_at = now() WHERE id = $2 RETURNING *', [r.tx.id, bill.id])).rows[0];
-        return { tx: null, cardTx: r.tx, card: r.card, bill: paid, balance: null };
+        const reward = await cashback.reward(c, u.id, { kinds: ['bill', bill.service], amount: bill.amount, sourceRef: r.tx.code });
+        return { tx: null, cardTx: r.tx, card: r.card, bill: paid, balance: null, reward };
     }
     const acc = await ledger.lock(c, (await c.query('SELECT id FROM accounts WHERE user_id = $1', [u.id])).rows[0].id);
     if (acc.balance < bill.amount) {
@@ -90,8 +95,13 @@ async function settle(c, u, bill, { cardId = null, auto = false } = {}) {
     });
     const paid = (await c.query('UPDATE bills SET paid_tx_id = $1, paid_at = now() WHERE id = $2 RETURNING *', [tx.id, bill.id])).rows[0];
     await notify.balanceChange(c, u.id, tx);
-    return { tx, cardTx: null, card: null, bill: paid, balance: acc.balance };
+    // Có chương trình ưu đãi đang chạy cho loại hoá đơn này thì hoàn tiền ngay vào chính tài khoản vừa trả
+    const reward = await cashback.reward(c, u.id, { kinds: ['bill', bill.service], amount: bill.amount, sourceRef: tx.code, acc });
+    return { tx, cardTx: null, card: null, bill: paid, balance: acc.balance, reward };
 }
+
+/** Khoản hoàn tiền ưu đãi của lần thanh toán này trả cho app; null nếu không có chương trình nào áp dụng. */
+const rewardJson = (r) => r ? { amount: r.amount, code: r.code, title: r.title, txCode: r.transaction.code } : null;
 
 /** Thông tin giao dịch thẻ tín dụng trả về cho app (khi nguồn tiền là thẻ). */
 const cardPayJson = (r) => r.cardTx && {
@@ -113,7 +123,7 @@ router.post('/bills/:id/pay', wrap(async (req, res) => {
     });
     res.status(201).json({
         transaction: result.tx ? ledger.toJson(result.tx) : null, cardTransaction: cardPayJson(result),
-        bill: billJson(result.bill), balance: result.balance
+        bill: billJson(result.bill), balance: result.balance, reward: rewardJson(result.reward)
     });
 }));
 
@@ -289,7 +299,8 @@ router.post('/topup', wrap(async (req, res) => {
     const result = await db.tx(async (c) => {
         if (req.body.cardId) {
             const r = await credit.charge(c, u.id, req.body.cardId, price, { merchant: carrier, note });
-            return { tx: null, cardTx: r.tx, card: r.card, balance: null };
+            const reward = await cashback.reward(c, u.id, { kinds: ['topup'], amount: price, sourceRef: r.tx.code });
+            return { tx: null, cardTx: r.tx, card: r.card, balance: null, reward };
         }
         const acc = await ledger.lock(c, (await c.query('SELECT id FROM accounts WHERE user_id = $1', [u.id])).rows[0].id);
         if (acc.balance < price) {
@@ -301,11 +312,12 @@ router.post('/topup', wrap(async (req, res) => {
             counterpartyName: carrier, counterpartyAccount: phone, note, category: 'Nạp ĐT'
         });
         await notify.balanceChange(c, u.id, tx);
-        return { tx, cardTx: null, card: null, balance: acc.balance };
+        const reward = await cashback.reward(c, u.id, { kinds: ['topup'], amount: price, sourceRef: tx.code, acc });
+        return { tx, cardTx: null, card: null, balance: acc.balance, reward };
     });
     res.status(201).json({
         transaction: result.tx ? ledger.toJson(result.tx) : null, cardTransaction: cardPayJson(result), balance: result.balance,
-        phone, carrier, faceValue: value, price, discount: value - price
+        phone, carrier, faceValue: value, price, discount: value - price, reward: rewardJson(result.reward)
     });
 }));
 
