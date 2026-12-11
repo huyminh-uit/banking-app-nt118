@@ -8,11 +8,18 @@ public final class MoneyWords {
 
     private MoneyWords() {}
 
+    /** Đọc số tiền thành chữ, viết hoa chữ đầu và thêm "đồng". */
     public static String read(long amount) {
         String s = readNumber(amount);
         return Character.toUpperCase(s.charAt(0)) + s.substring(1) + " đồng";
     }
 
+    /**
+     * Đọc 1 số bất kỳ. Tách phần tỷ ra đọc riêng (gọi lại chính hàm này, nên đọc được cả hàng nghìn tỷ), phần còn
+     * lại chia 3 nhóm 3 chữ số: triệu, nghìn, đơn vị. Nhóm bằng 0 thì bỏ qua.
+     * Biến started báo đã có nhóm lớn hơn đứng trước chưa. Nếu có thì nhóm sau phải đọc đủ 3 chữ số: 1.005.000 là
+     * "một triệu KHÔNG TRĂM LINH năm nghìn" chứ không phải "một triệu năm nghìn".
+     */
     private static String readNumber(long n) {
         if (n == 0) return "không";
 

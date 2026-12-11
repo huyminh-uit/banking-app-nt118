@@ -23,6 +23,7 @@ public final class Categories {
 
     private Categories() {}
 
+    /** Danh mục của giao dịch, chưa có thì xếp vào "Khác". */
     public static String of(Transaction t) {
         return t.category == null || t.category.isEmpty() ? OTHER : t.category;
     }

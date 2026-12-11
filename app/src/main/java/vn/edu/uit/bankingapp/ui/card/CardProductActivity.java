@@ -24,6 +24,7 @@ public class CardProductActivity extends AppCompatActivity {
 
     public static final String EXTRA_KEY = "card";
 
+    /** Mở màn giới thiệu của loại thẻ key. */
     public static void open(Context c, String key) {
         c.startActivity(new Intent(c, CardProductActivity.class).putExtra(EXTRA_KEY, key));
     }
@@ -36,6 +37,10 @@ public class CardProductActivity extends AppCompatActivity {
                 if (r.getResultCode() == RESULT_OK) finish();
             });
 
+    /**
+     * Đổ nội dung từ Cards.Type ra màn: hình thẻ, 2 nhãn nổi bật, quyền lợi, biểu phí, điều kiện (chỉ thẻ tín dụng
+     * có).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -85,12 +90,17 @@ public class CardProductActivity extends AppCompatActivity {
         for (String s : type.conditions) Lists.info(conditions, s);
     }
 
+    /** Trạng thái nút có thể đổi sau khi quay lại (vừa mở thẻ / vừa gửi hồ sơ). */
     @Override
     protected void onResume() {
         super.onResume();
         bindButton();
     }
 
+    /**
+     * Nút dưới cùng có 4 trường hợp: đã có thẻ → xem chi tiết; thẻ tín dụng đang có hồ sơ chờ duyệt → khoá nút;
+     * thẻ tín dụng chưa đăng ký → vào luồng khai thu nhập; thẻ ghi nợ → vào luồng mở thẻ.
+     */
     private void bindButton() {
         MaterialButton btn = findViewById(R.id.btnNext);
         btn.setEnabled(true);

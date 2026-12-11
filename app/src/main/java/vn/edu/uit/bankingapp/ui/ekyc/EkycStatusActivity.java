@@ -21,11 +21,18 @@ import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 16: trạng thái hồ sơ eKYC sau khi gửi. */
+/**
+ * Màn 16: trạng thái hồ sơ eKYC sau khi gửi, có 3 trạng thái: chờ duyệt (cam), đã duyệt (xanh), bị từ chối (đỏ,
+ * kèm lý do nhân viên ghi và nút gửi lại hồ sơ).
+ */
 public class EkycStatusActivity extends AppCompatActivity {
 
     public static final String KEY_SENT_AT = "ekyc_sent_at";
 
+    /**
+     * Vẽ ngay theo trạng thái đang nhớ trên máy cho khỏi trống màn, onResume sẽ hỏi server lấy trạng thái mới
+     * nhất.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -38,6 +45,9 @@ public class EkycStatusActivity extends AppCompatActivity {
         render(AccountStore.ekycStatus(), null);
     }
 
+    /**
+     * Hỏi lại server mỗi lần màn hiện lên, vì hồ sơ có thể vừa được duyệt trên web nội bộ trong lúc app đang mở.
+     */
     @Override
     protected void onResume() {
         super.onResume();
@@ -47,7 +57,12 @@ public class EkycStatusActivity extends AppCompatActivity {
         }, e -> { });
     }
 
-    /** status: verified / pending / rejected (kèm hồ sơ gần nhất để lấy lý do từ chối). */
+    /**
+     * Vẽ màn theo trạng thái. request là hồ sơ gần nhất (có thể null lúc mới vào màn), dùng để lấy giờ gửi, giờ
+     * duyệt và lý do từ chối.
+     * Thanh tiến trình 3 bước: đã gửi → ngân hàng kiểm tra → hoàn tất. Bị từ chối thì bước cuối đổi thành "cần gửi
+     * lại hồ sơ".
+     */
     private void render(String status, Dto.EkycRequest request) {
         boolean done = "verified".equals(status);
         boolean rejected = "rejected".equals(status) || (!done && request != null && "rejected".equals(request.status));
@@ -99,7 +114,10 @@ public class EkycStatusActivity extends AppCompatActivity {
         }
     }
 
-    /** state: 0 = chưa tới, 1 = đang làm, 2 = xong */
+    /**
+     * 1 bước trong thanh tiến trình. state: 0 = chưa tới (chấm xám), 1 = đang làm (chấm cam), 2 = xong (chấm xanh
+     * có dấu tích). Dùng lại layout item_step_row và thu nhỏ ô biểu tượng thành chấm tròn 24dp.
+     */
     private void addStep(LinearLayout parent, int state, String title, String sub) {
         View row = getLayoutInflater().inflate(R.layout.item_step_row, parent, false);
         View box = row.findViewById(R.id.iconBox);

@@ -20,8 +20,11 @@ import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
- * Vẽ mặt trước của thẻ: nền theo loại thẻ, chip, số thẻ, tên chủ thẻ, logo NAPAS/VISA.
- * mini = true: hình thu nhỏ trong danh sách (chỉ nền + logo).
+ * Tự vẽ mặt trước của thẻ bằng Canvas: nền chuyển màu theo loại thẻ, chip, số thẻ, tên chủ thẻ, chữ NAPAS / VISA.
+ * Vẽ bằng code thay vì dùng ảnh nên số thẻ và tên là dữ liệu thật, và phóng to thu nhỏ không bị vỡ.
+ * mini = true: hình thu nhỏ trong danh sách, chỉ có nền + tên thương hiệu.
+ * Mọi kích thước chữ nhân với s = bề ngang / 300, tức là thiết kế trên thẻ rộng 300 đơn vị rồi co giãn theo bề
+ * ngang thật.
  */
 public class CardFaceView extends View {
 
@@ -34,10 +37,15 @@ public class CardFaceView extends View {
     private final RectF rect = new RectF();
     private Typeface regular, bold;
 
+    /** Dùng khi tạo bằng code. */
     public CardFaceView(Context c) {
         this(c, null);
     }
 
+    /**
+     * Dùng khi khai báo trong layout XML. Nạp font, thiếu font thì dùng font mặc định. OutlineProvider bo góc để
+     * bóng đổ đúng theo hình thẻ.
+     */
     public CardFaceView(Context c, @Nullable AttributeSet attrs) {
         super(c, attrs);
         try {
@@ -56,11 +64,13 @@ public class CardFaceView extends View {
         });
     }
 
+    /** Đổi loại thẻ cần vẽ và vẽ lại. */
     public void setType(Cards.Type t) {
         type = t;
         invalidate();
     }
 
+    /** Loại thẻ đang vẽ. */
     public Cards.Type getType() {
         return type;
     }
@@ -77,33 +87,45 @@ public class CardFaceView extends View {
         invalidate();
     }
 
+    /** Thẻ đang khoá / đã báo mất: phủ lớp tối và chữ "ĐÃ KHOÁ". */
     public void setLocked(boolean value) {
         locked = value;
         invalidate();
     }
 
+    /** Bật kiểu thu nhỏ, bỏ bóng đổ. */
     public void setMini(boolean value) {
         mini = value;
         setElevation(value ? 0 : Ui.dp(getContext(), 6));
         invalidate();
     }
 
+    /** Bán kính bo góc theo bề ngang thẻ. */
     private float radius() {
         return getWidth() * (mini ? 0.08f : 0.055f);
     }
 
+    /**
+     * Chiều cao luôn tính từ chiều rộng theo tỉ lệ thẻ thật (85,6 x 54 mm ≈ 1,586), layout chỉ cần cho chiều rộng.
+     */
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         int w = MeasureSpec.getSize(widthSpec);
         setMeasuredDimension(w, Math.round(w / RATIO));
     }
 
+    /** 2 màu đầu và cuối của nền chuyển màu: Napas hồng, Visa xanh, Platinum đen. */
     private int[] colors() {
         if (type.key.equals(Cards.VISA)) return new int[]{0xFF3B6FE0, 0xFF1C3A9A};
         if (type.key.equals(Cards.PLATINUM)) return new int[]{0xFF4A4A4E, 0xFF111114};
         return new int[]{0xFFE8879F, 0xFFC2557A};
     }
 
+    /**
+     * Vẽ theo thứ tự từ dưới lên: nền chuyển màu → vòng tròn mờ trang trí (cắt theo hình thẻ để không tràn ra góc
+     * bo) → tên ngân hàng, nhãn loại thẻ → chip → số thẻ → tên chủ thẻ, thương hiệu → lớp phủ "ĐÃ KHOÁ" nếu có.
+     * Paint dùng chung 1 cái nên sau mỗi lần đổi canh lề phải trả về LEFT, quên là chữ vẽ sau bị lệch.
+     */
     @Override
     protected void onDraw(Canvas canvas) {
         float w = getWidth(), h = getHeight();

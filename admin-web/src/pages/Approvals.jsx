@@ -1,11 +1,27 @@
+/**
+ * Hàng chờ phê duyệt, tức lớp thứ 2 của nguyên tắc "2 người": các việc rủi ro (quyết định khoản vay, hạn mức thẻ, mở
+ * khoá khách, hoàn tiền, gửi thông báo hàng loạt, đổi tham số, phát hành ưu đãi) không ai tự làm một mình được. Người
+ * thứ nhất LẬP yêu cầu ở trang nghiệp vụ, yêu cầu về đây, người thứ hai có thẩm quyền DUYỆT thì hệ thống mới thực
+ * hiện.
+ * Trang không tự quyết ai được duyệt: server trả sẵn a.mine (tôi là người lập) và a.canDecide (tôi được duyệt yêu cầu
+ * này: đủ quyền, đủ cấp theo giá trị, và không phải người lập). Phía server: backend/src/admin/approvals.js.
+ */
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { can } from '../session.js';
 import { vnd, dateTime, ago, APPROVAL } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Rows, StatusBadge, Badge, Button, Tabs, Pager, ReasonModal, FormModal, Note, toast, useLoad } from '../ui.jsx';
 
+/** Loại hồ sơ gốc của yêu cầu → trang để mở xem hồ sơ đó. */
 const REF = { loan: 'loans', case: 'cases', user: 'customers' };
 
+/**
+ * Chi tiết 1 yêu cầu. Phần "Nội dung đề nghị" dùng chung cho mọi loại yêu cầu: mỗi loại có payload khác nhau (khoản
+ * vay có grade, tham số có key / old / value, ưu đãi có startsOn...), nên các dòng viết kiểu "có trường nào hiện
+ * trường đó" thay vì chia nhánh theo loại.
+ * Bấm Chấp thuận là server thực hiện việc ngay trong cùng lần gọi (giải ngân, hoàn tiền...) và trả về câu kết quả để
+ * hiện lên. Không chấp thuận thì hồ sơ gốc giữ nguyên, người lập sửa rồi lập lại được.
+ */
 function Detail({ id }) {
     const { data: a, error, loading, reload } = useLoad(() => api('/approvals/' + id), [id]);
     const [dialog, setDialog] = useState(null);
@@ -36,7 +52,10 @@ function Detail({ id }) {
                             p.decision && ['Đề xuất', p.decision === 'approve' ? <Badge tone="green">Chấp thuận</Badge> : <Badge tone="red">Từ chối</Badge>],
                             p.grade && ['Hạng thẻ điểm', <b>{p.grade}</b>],
                             p.reason && ['Lý do gửi khách', p.reason],
-                            p.title && ['Tiêu đề thông báo', p.title], p.body && ['Nội dung thông báo', p.body],
+                            p.title && [a.type === 'promotion' ? 'Tên chương trình' : 'Tiêu đề thông báo', p.title],
+                            p.summary && ['Mô tả ngắn', p.summary], p.body && [a.type === 'promotion' ? 'Nội dung chi tiết' : 'Nội dung thông báo', p.body],
+                            p.startsOn && ['Thời gian áp dụng', `${p.startsOn.split('-').reverse().join('/')} – ${p.endsOn.split('-').reverse().join('/')}`],
+                            a.type === 'promotion' && ['Gửi thông báo cho khách', p.notify ? 'Có' : 'Không'],
                             p.key && ['Tham số', <span className="mono">{p.key}</span>], p.key && ['Giá trị', <>{String(p.old)} → <b>{String(p.value)}</b></>],
                             ['Nhận xét của người lập', a.makerNote]
                         ]} />
@@ -77,6 +96,10 @@ function Detail({ id }) {
     );
 }
 
+/**
+ * Danh sách yêu cầu theo trạng thái. Người có quyền duyệt thấy mọi yêu cầu; người chỉ có quyền lập thì server chỉ trả
+ * những yêu cầu của chính họ.
+ */
 function List() {
     const decide = can('approvals.decide');
     const [status, setStatus] = useState('pending');
@@ -110,6 +133,10 @@ function List() {
     );
 }
 
+/**
+ * #/approvals là danh sách, #/approvals/12 là chi tiết yêu cầu 12. Các trang khác cũng chia List / Detail theo cách
+ * này.
+ */
 export default function Approvals({ param }) {
     return param ? <Detail id={param} /> : <List />;
 }

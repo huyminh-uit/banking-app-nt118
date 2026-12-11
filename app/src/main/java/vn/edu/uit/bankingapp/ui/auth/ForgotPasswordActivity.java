@@ -19,7 +19,10 @@ import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 10: quên mật khẩu → OTP (màn 08) → đặt mật khẩu mới (màn 11). */
+/**
+ * Màn 10: quên mật khẩu → OTP (màn 08) → đặt mật khẩu mới (màn 11).
+ * Phải nhập đúng cả SĐT lẫn email đã đăng ký thì server mới gửi mã, để người lạ chỉ biết SĐT không xin được mã.
+ */
 public class ForgotPasswordActivity extends AppCompatActivity {
 
     private TextInputLayout tilPhone, tilEmail;
@@ -42,6 +45,7 @@ public class ForgotPasswordActivity extends AppCompatActivity {
                 }
             });
 
+    /** Điền sẵn SĐT của tài khoản gần nhất trên máy cho đỡ phải gõ. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -60,6 +64,10 @@ public class ForgotPasswordActivity extends AppCompatActivity {
         findViewById(R.id.btnSend).setOnClickListener(v -> submit());
     }
 
+    /**
+     * Kiểm tra định dạng SĐT + email rồi sang màn OTP. Việc 2 thông tin có khớp tài khoản nào không là do server
+     * kiểm tra lúc gửi mã.
+     */
     private void submit() {
         String phone = Ui.digits(edtPhone.getText());
         String email = edtEmail.getText() == null ? "" : edtEmail.getText().toString().trim();

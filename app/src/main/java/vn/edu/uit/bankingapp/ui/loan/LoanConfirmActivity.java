@@ -32,7 +32,11 @@ import vn.edu.uit.bankingapp.utils.Steps;
 import vn.edu.uit.bankingapp.utils.Timeline;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 75 / 81 → 76 → 77: xác nhận khoản vay, ký hợp đồng bằng OTP, gửi hồ sơ. */
+/**
+ * Màn 75 / 81 → 76 → 77: bước cuối đăng ký vay. Xem lại toàn bộ khoản vay và lịch trả nợ dự kiến, tick đồng ý, ký
+ * hợp đồng bằng OTP (màn 76) rồi mới gửi hồ sơ lên server (màn 77 là kết quả).
+ * OTP ở đây đóng vai trò chữ ký điện tử: server chỉ nhận hồ sơ khi có verifyToken của lần OTP này.
+ */
 public class LoanConfirmActivity extends AppCompatActivity {
 
     private static final String[] COLLATERAL = {"Không (tín chấp)", "Sổ tiết kiệm", "Bất động sản"};
@@ -45,6 +49,10 @@ public class LoanConfirmActivity extends AppCompatActivity {
                 if (r.getResultCode() == RESULT_OK) submit(OtpActivity.token(r.getData()));
             });
 
+    /**
+     * Tính lịch trả nợ xem trước bằng Loans.schedule rồi hiện tổng lãi, tổng phải trả. Bảng lịch chỉ hiện 3 kỳ đầu
+     * và kỳ cuối cho gọn.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -107,6 +115,7 @@ public class LoanConfirmActivity extends AppCompatActivity {
         btn.setOnClickListener(v -> otp.launch(OtpActivity.intentContract(this)));
     }
 
+    /** Đường kẻ mảnh ngăn phần thông tin và phần tổng tiền. */
     private void divider(LinearLayout parent) {
         View line = new View(this);
         line.setBackgroundColor(Ui.color(this, R.color.divider));
@@ -115,6 +124,9 @@ public class LoanConfirmActivity extends AppCompatActivity {
         parent.addView(line, lp);
     }
 
+    /**
+     * OTP đúng thì gửi hồ sơ. Lỗi (thiếu giấy tờ, vượt hạn mức, OTP hết hạn...) thì bật lại nút để gửi lại.
+     */
     private void submit(String verifyToken) {
         MaterialButton btn = findViewById(R.id.btnNext);
         btn.setEnabled(false);

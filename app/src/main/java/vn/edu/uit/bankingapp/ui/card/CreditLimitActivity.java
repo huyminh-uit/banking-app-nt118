@@ -35,16 +35,28 @@ import vn.edu.uit.bankingapp.utils.Ui;
 public class CreditLimitActivity extends AppCompatActivity {
 
     private static final String EXTRA_INCOME = "income";
+    private static final String EXTRA_JOB = "job";
+    private static final String EXTRA_SOURCE = "income_source";
+    private static final String EXTRA_DOCS = "document_ids";
     private static final long STEP = 10_000_000L;
     private static final long MAX_LIMIT = 100_000_000L;
 
-    public static Intent intent(Context c, long income) {
-        return new Intent(c, CreditLimitActivity.class).putExtra(EXTRA_INCOME, income);
+    /** Nhận dữ liệu đã khai ở màn 67. */
+    public static Intent intent(Context c, long income, String job, String incomeSource, java.util.ArrayList<Long> documentIds) {
+        return new Intent(c, CreditLimitActivity.class).putExtra(EXTRA_INCOME, income)
+                .putExtra(EXTRA_JOB, job).putExtra(EXTRA_SOURCE, incomeSource).putExtra(EXTRA_DOCS, documentIds);
     }
 
     private final List<Long> choices = new ArrayList<>();
     private long chosen;
 
+    /**
+     * Tính hạn mức đề xuất và cho chọn tối đa 3 mức thấp dần từ mức đó.
+     * Phép tính income * 2 / STEP * STEP là chia nguyên rồi nhân lại để làm tròn XUỐNG bội số 10 triệu. Ví dụ thu
+     * nhập 18 triệu: 36 triệu → 30 triệu. Sau đó kẹp trong khoảng 10–100 triệu.
+     * Đây chỉ là mức người dùng đề nghị, hạn mức thật do nhân viên quyết định lúc duyệt. Phải tick đủ 2 ô đồng ý
+     * (tra cứu CIC và điều khoản) mới gửi được.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -89,7 +101,11 @@ public class CreditLimitActivity extends AppCompatActivity {
         MaterialButton btn = findViewById(R.id.btnNext);
         btn.setEnabled(false);
         long income = getIntent().getLongExtra(EXTRA_INCOME, 0);
-        Cards.submitCredit(this, income, chosen, null, app -> showSent(app.code), e -> {
+        @SuppressWarnings("unchecked")
+        java.util.ArrayList<Long> docs = (java.util.ArrayList<Long>) getIntent().getSerializableExtra(EXTRA_DOCS);
+        String job = getIntent().getStringExtra(EXTRA_JOB);
+        if (job != null && job.length() > 100) job = job.substring(0, 100);
+        Cards.submitCredit(this, income, chosen, job, getIntent().getStringExtra(EXTRA_SOURCE), docs, app -> showSent(app.code), e -> {
             btn.setEnabled(true);
             new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle("Chưa gửi được hồ sơ")
@@ -99,6 +115,10 @@ public class CreditLimitActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Màn kết quả "Đã gửi hồ sơ" với biểu tượng đồng hồ chờ duyệt và 4 bước tiến trình. setResult(RESULT_OK) để
+     * các màn đăng ký phía sau tự đóng.
+     */
     private void showSent(String code) {
         String now = new SimpleDateFormat("HH:mm · dd/MM/yyyy", Ui.VI).format(new Date());
 

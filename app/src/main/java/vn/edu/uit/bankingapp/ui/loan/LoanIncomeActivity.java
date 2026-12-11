@@ -14,27 +14,31 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.model.LoanRequest;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
+import vn.edu.uit.bankingapp.utils.DocUpload;
 import vn.edu.uit.bankingapp.utils.Docs;
-import vn.edu.uit.bankingapp.utils.Files;
 import vn.edu.uit.bankingapp.utils.MoneyInput;
 import vn.edu.uit.bankingapp.utils.Steps;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 74: hồ sơ thu nhập khi vay tiêu dùng. */
+/**
+ * Màn 74: bước 2 của vay tiêu dùng. Khai nghề nghiệp, thu nhập, người tham chiếu và tải giấy tờ chứng minh thu
+ * nhập (sao kê lương bắt buộc, hợp đồng lao động không bắt buộc).
+ */
 public class LoanIncomeActivity extends AppCompatActivity {
 
     private LoanRequest req;
     private TextInputLayout tilJob, tilIncome, tilReference;
     private TextInputEditText edtJob, edtIncome, edtReference;
-    private View contractRow;
+    private DocUpload salaryDoc, contractDoc;
+    private DocUpload picking;   // dòng giấy tờ đang chờ người dùng chọn file
 
-    private final ActivityResultLauncher<String> pickFile = registerForActivityResult(
-            new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null && contractRow != null) {
-                    Docs.markDone(contractRow, Files.describe(this, uri) + " · đã tải lên");
-                }
+    /** Trình chọn file dùng chung cho 2 dòng giấy tờ, biến picking nhớ dòng nào đang chờ. */
+    private final ActivityResultLauncher<String[]> pickFile = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri != null && picking != null) picking.onPicked(uri);
             });
 
     private final ActivityResultLauncher<Intent> next = registerForActivityResult(
@@ -45,6 +49,9 @@ public class LoanIncomeActivity extends AppCompatActivity {
                 }
             });
 
+    /**
+     * Gắn các ô nhập và danh sách giấy tờ. Dòng CCCD chỉ báo tình trạng eKYC của tài khoản, không tải file ở đây.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -67,22 +74,24 @@ public class LoanIncomeActivity extends AppCompatActivity {
         edtIncome = findViewById(R.id.edtIncome);
         edtReference = findViewById(R.id.edtReference);
 
-        // AI đọc sao kê lương để điền sẵn, người dùng kiểm tra lại
-        edtJob.setText("Nhân viên văn phòng");
         MoneyInput.attach(edtIncome, () -> tilIncome.setError(null));
-        MoneyInput.set(edtIncome, 15_000_000L);
         edtReference.setHint("Họ tên · số điện thoại người thân");
         edtJob.addTextChangedListener(new TransferActivity.SimpleWatcher(s -> tilJob.setError(null)));
         edtReference.addTextChangedListener(new TransferActivity.SimpleWatcher(s -> tilReference.setError(null)));
 
         LinearLayout docs = findViewById(R.id.docs);
-        Docs.add(docs, "Căn cước công dân", "Đã xác thực eKYC", true, null);
-        Docs.add(docs, "Sao kê lương 3 tháng", "sao-ke-T7-T9.pdf · đã tải lên", true, null);
-        contractRow = Docs.add(docs, "Hợp đồng lao động", "Không bắt buộc", false, () -> pickFile.launch("*/*"));
+        boolean verified = "verified".equals(AccountStore.ekycStatus());
+        Docs.add(docs, "Căn cước công dân", verified ? "Đã xác thực eKYC" : "Chưa xác thực · làm ở Cá nhân → Xác thực CCCD", verified, null);
+        salaryDoc = new DocUpload(this, docs, "salary", "Sao kê lương 3 tháng gần nhất", true, () -> pick(salaryDoc));
+        contractDoc = new DocUpload(this, docs, "contract", "Hợp đồng lao động", false, () -> pick(contractDoc));
 
         findViewById(R.id.btnNext).setOnClickListener(v -> next());
     }
 
+    /**
+     * Kiểm tra thông tin (người tham chiếu phải có cả tên lẫn số điện thoại 10 số) và giấy tờ, ghi vào LoanRequest
+     * rồi sang màn xác nhận.
+     */
     private void next() {
         boolean ok = true;
         String job = text(edtJob), reference = text(edtReference);
@@ -99,13 +108,21 @@ public class LoanIncomeActivity extends AppCompatActivity {
             tilReference.setError("Nhập họ tên và số điện thoại người tham chiếu");
             ok = false;
         }
-        if (!ok) return;
+        if (!ok || !DocUpload.ready(this, salaryDoc, contractDoc)) return;
+        req.documentIds = DocUpload.ids(salaryDoc, contractDoc);
         req.job = job;
         req.income = income;
         req.reference = reference;
         next.launch(new Intent(this, LoanConfirmActivity.class).putExtra(LoanApplyActivity.EXTRA_REQUEST, req));
     }
 
+    /** Ghi nhớ dòng đang chọn rồi mở trình chọn file. */
+    private void pick(DocUpload doc) {
+        picking = doc;
+        pickFile.launch(DocUpload.MIME_TYPES);
+    }
+
+    /** Chữ trong ô nhập, đã cắt khoảng trắng. */
     private String text(TextInputEditText e) {
         return e.getText() == null ? "" : e.getText().toString().trim();
     }

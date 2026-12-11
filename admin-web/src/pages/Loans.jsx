@@ -1,3 +1,11 @@
+/**
+ * Tín dụng: hồ sơ vay của khách. Quyết định 1 khoản vay đi qua 2 người:
+ *   1. Chuyên viên tín dụng xem hồ sơ + thẻ điểm rồi lập TỜ TRÌNH (đề xuất cho vay hoặc từ chối) ở trang này
+ *   2. Tờ trình sang Hàng chờ phê duyệt, cấp có thẩm quyền chấp thuận thì hệ thống mới giải ngân / từ chối
+ * Vì vậy trang này không có nút "Duyệt". Phía server: backend/src/admin/credit.js, điểm tín dụng:
+ * services/scoring.js.
+ */
+import Docs from '../docs.jsx';
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { can } from '../session.js';
@@ -5,8 +13,14 @@ import { go } from '../route.js';
 import { vnd, money, dateTime, date, ago, LOAN, EKYC, APPROVAL } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Rows, StatusBadge, Badge, Button, Tabs, FormModal, Note, toast, useLoad } from '../ui.jsx';
 
+/** Màu của hạng thẻ điểm. */
 const GRADE = { A: 'green', B: 'green', C: 'amber', D: 'red', E: 'red' };
 
+/**
+ * Hộp lập tờ trình thẩm định. Đề xuất mặc định theo hạng thẻ điểm (D, E thì mặc định từ chối) nhưng chuyên viên được
+ * chọn khác, kèm nhận xét thẩm định ít nhất 10 ký tự. Đề xuất từ chối phải có thêm lý do gửi khách. Hộp cũng báo
+ * trước khoản này cần cấp nào duyệt (theo số tiền).
+ */
 function Appraise({ loan, onClose, onDone }) {
     const [decision, setDecision] = useState(['D', 'E'].includes(loan.score.grade) ? 'reject' : 'approve');
     const [note, setNote] = useState('');
@@ -34,6 +48,10 @@ function Appraise({ loan, onClose, onDone }) {
     );
 }
 
+/**
+ * Chi tiết hồ sơ vay: thông tin khoản vay, khách hàng, thẻ điểm, giấy tờ đính kèm, lịch sử tờ trình, lịch trả nợ.
+ * Đang có 1 tờ trình chờ duyệt (pending) thì không lập thêm được tờ nữa.
+ */
 function Detail({ id }) {
     const { data: l, error, loading, reload } = useLoad(() => api('/loans/' + id), [id]);
     const [open, setOpen] = useState(false);
@@ -70,6 +88,8 @@ function Detail({ id }) {
                             l.business && ['Hộ kinh doanh', `${l.business.name} · ${l.business.field} · MST ${l.business.taxCode}`],
                             l.business && ['Doanh thu khai báo', vnd(l.business.revenue) + '/tháng']
                         ]} />
+                        <h4 className="sub">Giấy tờ khách nộp</h4>
+                        <Docs items={l.documents} />
                     </div>
                 </div>
             </Card>
@@ -114,6 +134,10 @@ function Detail({ id }) {
     );
 }
 
+/**
+ * Danh sách hồ sơ theo trạng thái. Thẻ "Đang vay" có thêm cột dư nợ và nhóm nợ, thẻ "Chờ quyết định" có cột cho biết
+ * hồ sơ đang ở bước thẩm định hay đã trình.
+ */
 function List({ counts }) {
     const [status, setStatus] = useState('pending');
     const { data, error, loading } = useLoad(() => api('/loans?status=' + status), [status]);
@@ -142,6 +166,7 @@ function List({ counts }) {
     );
 }
 
+/** #/loans là danh sách, #/loans/7 là hồ sơ 7. */
 export default function Loans({ param, counts }) {
     return param ? <Detail id={param} /> : <List counts={counts} />;
 }

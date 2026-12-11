@@ -38,6 +38,12 @@ import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.Savings;
 import vn.edu.uit.bankingapp.utils.Format;
 
+/**
+ * Mở sổ tiết kiệm online. Nhập số tiền (tối thiểu 1 triệu), chọn 1 trong 4 kỳ hạn, chọn nhận lãi cuối kỳ
+ * hay hằng tháng, có tự tái tục không; rồi xác nhận, nhập PIN và gọi POST /savings.
+ * Tiền gửi bị trừ khỏi tài khoản thanh toán ngay khi mở sổ. Lãi dự kiến hiện trên màn là app tự tính để xem trước,
+ * lãi thật do server tính khi trả.
+ */
 public class OpenSavingsActivity extends AppCompatActivity {
 
     private static final Locale VI = Locale.forLanguageTag("vi-VN");
@@ -49,6 +55,7 @@ public class OpenSavingsActivity extends AppCompatActivity {
 
     private final List<MaterialCardView> termCards = new ArrayList<>();
     private int selected = 3; // mặc định 12 tháng
+    /** Cờ chặn vòng lặp khi code tự thêm dấu chấm vào ô số tiền (giống màn Chuyển tiền). */
     private boolean formatting = false;
 
     private TextInputLayout tilAmount;
@@ -58,6 +65,10 @@ public class OpenSavingsActivity extends AppCompatActivity {
     private MaterialSwitch swRenew;
     private MaterialButton btnOpen;
 
+    /**
+     * Dựng màn: ô số tiền tự thêm dấu chấm, 4 ô kỳ hạn kèm lãi suất, lựa chọn nhận lãi, công tắc tái tục. Mặc định
+     * 3 triệu, kỳ hạn 12 tháng.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -132,6 +143,7 @@ public class OpenSavingsActivity extends AppCompatActivity {
         selectTerm(selected);
     }
 
+    /** Chọn 1 kỳ hạn: tô đậm ô được chọn rồi tính lại phần tóm tắt. */
     private void selectTerm(int index) {
         selected = index;
         for (int i = 0; i < termCards.size(); i++) {
@@ -148,21 +160,27 @@ public class OpenSavingsActivity extends AppCompatActivity {
         updateSummary();
     }
 
+    /** Số tiền gửi đang nhập (đã bỏ dấu chấm). */
     private long amount() {
         String d = edtAmount.getText() == null ? "" : edtAmount.getText().toString().replaceAll("\\D", "");
         return d.isEmpty() ? 0 : Long.parseLong(d);
     }
 
+    /**
+     * Lãi dự kiến cả kỳ = tiền gửi × lãi suất năm × số tháng / 12. Ví dụ 3 triệu, 12 tháng, 5,8%/năm → 174.000đ.
+     */
     private long interest() {
         return Math.round(amount() * RATES[selected] / 100.0 * MONTHS[selected] / 12.0);
     }
 
+    /** Ngày đáo hạn = hôm nay + số tháng của kỳ hạn. */
     private String maturityDate() {
         Calendar c = Calendar.getInstance();
         c.add(Calendar.MONTH, MONTHS[selected]);
         return new SimpleDateFormat("dd/MM/yyyy", VI).format(c.getTime());
     }
 
+    /** Kiểm tra số tiền (đủ 1 triệu, không vượt số dư) để bật / tắt nút Mở sổ, và viết lại 3 dòng tóm tắt. */
     private void updateSummary() {
         if (summaryRows == null) return;
         long amount = amount();
@@ -183,6 +201,7 @@ public class OpenSavingsActivity extends AppCompatActivity {
                 .setTextColor(color(R.color.success));
     }
 
+    /** Thêm 1 dòng tóm tắt, trả lại ô giá trị để đổi màu. */
     private TextView addRow(String label, String value) {
         View row = getLayoutInflater().inflate(R.layout.item_detail_row, summaryRows, false);
         ((TextView) row.findViewById(R.id.tvLabel)).setText(label);
@@ -192,6 +211,7 @@ public class OpenSavingsActivity extends AppCompatActivity {
         return tv;
     }
 
+    /** Hộp thoại xác nhận trước khi hỏi PIN, liệt kê đủ các lựa chọn. */
     private void confirm() {
         boolean monthly = rgInterest.getCheckedRadioButtonId() == R.id.rbMonthly;
         new MaterialAlertDialogBuilder(this)
@@ -207,6 +227,7 @@ public class OpenSavingsActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Nhập đúng PIN thì mở sổ. Server trừ tiền, tạo sổ và trả về số dư mới. */
     private void askPin(boolean monthly) {
         PinSheet.show(this, "Gửi tiết kiệm " + Format.money(amount()) + " VND", new PinSheet.Listener() {
             @Override
@@ -234,6 +255,10 @@ public class OpenSavingsActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Báo mở sổ thành công. Chọn "Xem sổ" thì phải tải lại danh sách sổ trước, vì màn chi tiết tìm sổ trong danh
+     * sách đang nhớ (Savings.find).
+     */
     private void showSuccess(Dto.Savings book) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Mở sổ thành công")
@@ -249,14 +274,17 @@ public class OpenSavingsActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Lãi suất 1 chữ số thập phân kiểu Việt Nam: "5,8%". */
     private String rateText(double rate) {
         return String.format(VI, "%.1f%%", rate);
     }
 
+    /** Viết tắt cho ContextCompat.getColor. */
     private int color(int res) {
         return ContextCompat.getColor(this, res);
     }
 
+    /** Đổi dp sang pixel. */
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }

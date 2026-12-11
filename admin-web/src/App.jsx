@@ -1,3 +1,9 @@
+/**
+ * Khung của web nội bộ: kiểm tra đăng nhập, menu bên trái (lọc theo quyền), thanh trên cùng, vùng nội dung của trang
+ * đang chọn, và tự đăng xuất khi không thao tác.
+ * Thêm 1 trang mới cần 3 chỗ: viết component trong pages/, thêm vào PAGES, thêm 1 dòng vào MENU kèm quyền cần có. Ai
+ * không có quyền thì không thấy mục đó; còn API phía server vẫn tự kiểm tra quyền, ẩn menu chỉ là cho gọn giao diện.
+ */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, auth, setOnExpired } from './api.js';
 import { can, setPermissions } from './session.js';
@@ -17,12 +23,17 @@ import Cases from './pages/Cases.jsx';
 import Alerts from './pages/Alerts.jsx';
 import Reports from './pages/Reports.jsx';
 import Broadcast from './pages/Broadcast.jsx';
+import Promotions from './pages/Promotions.jsx';
+import Assistant from './pages/Assistant.jsx';
 import Params from './pages/Params.jsx';
 import Audit from './pages/Audit.jsx';
 import Staff from './pages/Staff.jsx';
 import Account from './pages/Account.jsx';
 
-// [đường dẫn, tên, icon, quyền cần có (1 trong các quyền), khoá đếm việc chờ]
+/**
+ * Menu bên trái, chia nhóm. Mỗi mục: [đường dẫn, tên, icon, quyền cần có (1 trong các quyền, null = ai cũng thấy),
+ * khoá đếm việc chờ]. Khoá đếm là tên trường trong todo của GET /dashboard, có số > 0 thì hiện huy hiệu đỏ cạnh mục.
+ */
 const MENU = [
     ['Công việc', [
         ['dashboard', 'Tổng quan', 'dashboard', null],
@@ -38,11 +49,13 @@ const MENU = [
         ['loans', 'Tín dụng', 'loan', ['loans.view'], 'loans'],
         ['cards', 'Thẻ', 'card', ['cards.view'], 'credit'],
         ['transactions', 'Giao dịch', 'swap', ['tx.view']],
+        ['promotions', 'Chương trình ưu đãi', 'gift', ['promotions.view']],
     ]],
     ['Kiểm soát', [
         ['alerts', 'Giám sát giao dịch', 'alert', ['alerts.view'], 'alerts'],
         ['reports', 'Báo cáo, đối soát', 'report', ['reports.view']],
         ['broadcast', 'Thông báo hàng loạt', 'bell', ['broadcast.request']],
+        ['assistant', 'Giám sát Trợ lý AI', 'chat', ['assistant.view']],
         ['params', 'Tham số hệ thống', 'sliders', ['params.view']],
         ['audit', 'Nhật ký kiểm toán', 'shield', ['audit.view']],
     ]],
@@ -52,10 +65,14 @@ const MENU = [
     ]]
 ];
 
+/** Đường dẫn → component của trang. */
 const PAGES = { dashboard: Dashboard, approvals: Approvals, customers: Customers, ekyc: Ekyc, loans: Loans, cards: Cards, transactions: Transactions,
-    chats: Chats, cases: Cases, alerts: Alerts, reports: Reports, broadcast: Broadcast, params: Params, audit: Audit, staff: Staff, account: Account };
+    chats: Chats, cases: Cases, alerts: Alerts, reports: Reports, broadcast: Broadcast, promotions: Promotions, assistant: Assistant, params: Params, audit: Audit, staff: Staff, account: Account };
 
-/** Đường dẫn dạng #/customers/12 */
+/**
+ * Đọc trang hiện tại từ phần # của địa chỉ và tự cập nhật khi nó đổi. '#/customers/12' → ['customers', '12']; không
+ * có gì thì về dashboard.
+ */
 function useRoute() {
     const read = () => (window.location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
     const [route, setRoute] = useState(read);
@@ -68,8 +85,12 @@ function useRoute() {
 }
 
 /**
- * Tự đăng xuất khi không thao tác: đếm theo chuột / bàn phím của người dùng.
- * Còn 60 giây thì hỏi "Bạn còn đó không?".
+ * Tự đăng xuất khi không thao tác: mỗi lần bấm chuột, gõ phím, cuộn trang thì ghi lại thời điểm; mỗi giây tính xem đã
+ * im lặng bao lâu. Còn 60 giây thì trả số giây còn lại để App hiện hộp "Bạn còn làm việc không?", hết giờ thì gọi
+ * onTimeout.
+ * Thời điểm thao tác cuối để trong useRef chứ không useState, vì nó đổi liên tục mà không cần vẽ lại giao diện.
+ * Đây là đồng hồ phía trình duyệt cho tiện người dùng; server có đồng hồ riêng (15 phút) và mới là bên quyết định
+ * phiên còn hay hết.
  */
 function useIdle(minutes, active, onTimeout) {
     const [left, setLeft] = useState(null);
@@ -93,6 +114,12 @@ function useIdle(minutes, active, onTimeout) {
     return [left, () => { last.current = Date.now(); setLeft(null); }];
 }
 
+/**
+ * Component gốc. Mở trang lên mà đã có token (F5) thì hỏi /me để lấy lại thông tin nhân viên; token hỏng thì xoá và
+ * hiện màn đăng nhập.
+ * Trang được vẽ là mục ĐẦU TIÊN người này có quyền nếu đường dẫn đang gõ không tồn tại hoặc không có quyền, nên gõ
+ * tay địa chỉ trang khác cũng không vào được.
+ */
 export default function App() {
     const [staff, setStaff] = useState(null);
     const [checking, setChecking] = useState(!!auth.token);

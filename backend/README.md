@@ -20,9 +20,12 @@ backend/
 │   ├── app.js               # khai báo route, middleware
 │   ├── config.js, db.js
 │   ├── middleware/          # kiểm tra token, xử lý lỗi
-│   ├── routes/              # auth, me, home, transfers, transactions, recipients,
-│   │                        # notifications, payments, savings, insights, banks
-│   ├── services/            # ledger (sổ cái), pin, otp, notify
+│   ├── routes/              # auth, me, home, transfers, transactions, recipients, notifications,
+│   │                        # payments, savings, insights, banks, cards, loans, wallets, ekyc, face,
+│   │                        # chat, cases, documents, promotions, assistant
+│   ├── admin/               # API web nội bộ: đăng nhập nhân viên, phân quyền, phê duyệt, nghiệp vụ, báo cáo
+│   ├── services/            # ledger (sổ cái), limits (hạn mức ngày), credit (thẻ tín dụng), llm (trợ lý AI),
+│   │                        # pin, otp, notify, push, face, uploads, scoring
 │   └── utils/
 ├── db/
 │   ├── schema.sql           # cấu trúc bảng
@@ -31,7 +34,8 @@ backend/
 ├── scripts/
 │   ├── setup-server.sh      # cài VPS lần đầu
 │   ├── deploy.sh            # cập nhật bản mới (GitHub Actions cũng gọi file này)
-│   └── smoke-test.js        # chạy thử toàn bộ luồng chính
+│   ├── smoke-test.js        # chạy thử các luồng chính (65 kiểm tra)
+│   └── full-test.js         # kiểm tra toàn bộ chức năng + web nội bộ (chỉ chạy ở CSDL localhost)
 ├── postman/BankingApp.postman_collection.json
 └── ecosystem.config.js      # cấu hình pm2
 ```
@@ -177,7 +181,49 @@ Các API có 🔒 cần header `Authorization: Bearer <accessToken>`.
 | POST | `/payments/topup` 🔒 | Nạp tiền điện thoại (chiết khấu 2%) |
 | GET/POST | `/savings` 🔒 | Danh sách / mở sổ tiết kiệm; `POST /savings/:code/close` tất toán |
 | GET | `/insights` 🔒 | Ngân sách và nhận xét chi tiêu tháng này |
-| POST | `/insights/ask` 🔒 | Hỏi về chi tiêu (Gemini nếu có `GEMINI_API_KEY`, không thì trả lời từ số liệu) |
+| POST | `/insights/ask` 🔒 | Hỏi về chi tiêu (dùng LLM nếu có khoá, không thì trả lời từ số liệu) |
+| GET/PUT | `/payments/autopay` 🔒 | Xem / bật tắt tự động thanh toán hoá đơn theo mã khách hàng |
+
+`POST /payments/bills/:id/pay` và `POST /payments/topup` nhận thêm `cardId` để trả bằng thẻ tín dụng thay vì tài khoản thanh toán.
+Hạn mức ngày tính chung cho chuyển tiền, nạp ví, hoá đơn và nạp điện thoại (`services/limits.js`).
+
+### Thẻ, vay, ví, eKYC (bản cuối kỳ)
+| Method | Đường dẫn | Mô tả |
+|---|---|---|
+| GET/POST | `/cards` 🔒 | Danh sách thẻ / mở thẻ ghi nợ; `/cards/:id/lock`, `unlock`, `report-lost`, `reissue`, `PUT /cards/:id/pin`, `PATCH /cards/:id` |
+| POST | `/cards/credit-applications` 🔒 | Nộp hồ sơ thẻ tín dụng (bắt buộc `documentIds` có sao kê lương) |
+| GET | `/cards/:id/credit` 🔒 | Thẻ tín dụng: dư nợ, sao kê, giao dịch thẻ |
+| POST | `/cards/:id/repay` 🔒 | Trả nợ thẻ tín dụng từ tài khoản thanh toán (cần `pinToken`) |
+| POST | `/documents` 🔒 | Tải giấy tờ hồ sơ (multipart `file` + `kind`), trả về `id` để gửi kèm hồ sơ; `DELETE /documents/:id` |
+| GET/POST | `/loans` 🔒 | Khoản vay / nộp hồ sơ (ký bằng OTP, bắt buộc `documentIds`); `/loans/:code/pay`, `settle`, `cancel`, `PATCH /loans/:code` |
+| GET/POST | `/wallets` 🔒 | Ví liên kết; `/wallets/:wallet/topup`, `withdraw`, `PATCH`, `DELETE` |
+| GET/POST | `/me/ekyc` 🔒 | Trạng thái / gửi hồ sơ eKYC (3 ảnh) |
+| POST | `/face/verify` 🔒, `/auth/face-login` | So khớp khuôn mặt với ảnh eKYC |
+
+### Hỗ trợ
+| Method | Đường dẫn | Mô tả |
+|---|---|---|
+| GET/POST | `/chat/messages` 🔒 | Chat với nhân viên; `POST /chat/images` gửi ảnh |
+| GET/POST | `/cases` 🔒 | Tra soát giao dịch; `GET /cases/:code`, `POST /cases/:code/reply` |
+| GET | `/promotions` 🔒 | Ưu đãi đang áp dụng (đã được duyệt trên web nội bộ) |
+| POST | `/assistant/chat` 🔒 | Trợ lý AI: máy chủ gom số liệu của khách rồi hỏi LLM; `POST /assistant/feedback` đánh giá câu trả lời |
+
+### Việc máy chủ tự chạy mỗi giờ (`src/server.js`)
+- Tiết kiệm: trả lãi hằng tháng, đáo hạn, tái tục (`routes/savings.js` → `processDue`).
+- Hoá đơn: nhận hoá đơn kỳ mới (giả lập nhà cung cấp) và tự động thanh toán theo đăng ký (`routes/payments.js`).
+- Thẻ tín dụng: chốt sao kê ngày 25, nhắc trước hạn 3 ngày, tính lãi / phí chậm trả sau hạn thanh toán (ngày 10 tháng sau) (`services/credit.js`).
+- Khoản vay: tự trích nợ, nhắc nợ (`routes/loans.js`).
+
+### Trợ lý AI và khoá LLM
+Trợ lý dùng `OPENROUTER_API_KEY` (model đặt ở `OPENROUTER_MODEL`, mặc định `openrouter/free`); không có thì dùng `GEMINI_API_KEY`;
+trống cả hai thì trả lời theo quy tắc từ số liệu thật. Khoá chỉ nằm trong `.env` trên VM. Trợ lý không thực hiện giao dịch,
+chỉ trả lời và gợi ý màn hình; số thẻ / PIN / OTP khách lỡ gõ được che trước khi gửi LLM và trước khi ghi nhật ký.
+
+### Web nội bộ (`/api/v1/admin`, giao diện tại `/admin`)
+Đăng nhập nhân viên 2 bước (mật khẩu + mã Authenticator), phân quyền theo 7 chức danh, duyệt 2 lớp. Ngoài các phần đã có
+(khách hàng, eKYC, tín dụng, thẻ, tra soát, giám sát giao dịch, báo cáo, nhật ký, tham số) còn có: giấy tờ hồ sơ
+(`GET /admin/documents/:id`), dư nợ thẻ tín dụng (`GET /admin/cards/:id/credit`), chương trình ưu đãi (`/admin/promotions`),
+giám sát Trợ lý AI (`GET /admin/assistant`).
 
 Lỗi luôn trả về dạng:
 ```json
@@ -186,7 +232,7 @@ Lỗi luôn trả về dạng:
 
 ## Test bằng Postman
 
-Import `postman/BankingApp.postman_collection.json` → sửa biến `baseUrl` thành `https://<ten-mien>/api/v1` → chạy **Đăng nhập** trước (token tự lưu), các API trừ tiền thì chạy **Xác thực PIN** ngay trước đó.
+Import `postman/BankingApp.postman_collection.json` (13 thư mục, gồm cả thẻ, vay, ví, tra soát, trợ lý AI và web nội bộ) → sửa biến `baseUrl` thành `https://<ten-mien>/api/v1` → chạy **Đăng nhập** trước (token tự lưu), các API trừ tiền thì chạy **Xác thực PIN** ngay trước đó.
 
 ## Chuyển tiền được xử lý thế nào
 

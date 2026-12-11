@@ -206,6 +206,9 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".ui.promo.PromotionsActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.support.CasesActivity"
             android:exported="false" />
         <activity
@@ -258,6 +261,9 @@
             android:name=".ui.card.CreditLimitActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.card.CardCreditActivity"
+            android:exported="false" />
         <activity
             android:name=".ui.card.CardDetailActivity"
             android:exported="false"

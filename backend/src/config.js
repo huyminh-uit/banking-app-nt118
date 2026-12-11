@@ -1,5 +1,13 @@
+/**
+ * Đọc cấu hình từ file .env (xem .env.example). Mọi nơi khác lấy cấu hình qua file này chứ không đọc process.env trực
+ * tiếp, trừ vài khoá tuỳ chọn (OpenRouter, Firebase) đọc ngay tại service dùng nó.
+ */
 require('dotenv').config();
 
+/**
+ * Biến bắt buộc: thiếu thì dừng server ngay lúc khởi động với câu báo rõ ràng, còn hơn để chạy rồi lỗi khó hiểu ở
+ * request đầu tiên.
+ */
 function required(name) {
     const v = process.env[name];
     if (!v) {

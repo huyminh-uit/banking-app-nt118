@@ -24,6 +24,7 @@ public class DonutChartView extends View {
     private float progress = 1f;
     private ValueAnimator animator;
 
+    /** Bút vẽ kiểu nét (STROKE) dày 22dp: vẽ cung tròn bằng nét dày sẽ ra hình vành khuyên. */
     public DonutChartView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
         stroke = 22 * getResources().getDisplayMetrics().density;
@@ -31,6 +32,10 @@ public class DonutChartView extends View {
         paint.setStrokeWidth(stroke);
     }
 
+    /**
+     * Đặt dữ liệu mới (giá trị từng phần và màu tương ứng) rồi chạy hiệu ứng vẽ dần trong 0,7 giây: progress đi từ
+     * 0 tới 1, mỗi bước vẽ lại.
+     */
     public void setData(float[] values, int[] colors) {
         this.values = values;
         this.colors = colors;
@@ -45,6 +50,12 @@ public class DonutChartView extends View {
         animator.start();
     }
 
+    /**
+     * Vẽ lần lượt từng cung, bắt đầu từ đỉnh (-90 độ) theo chiều kim đồng hồ. Mỗi phần chiếm số độ = 360 × giá trị
+     * / tổng, trừ đi 2 độ làm khe hở.
+     * Hiệu ứng: chỉ được vẽ tới góc 360 × progress, cung nào vượt quá thì cắt bớt, các cung sau chưa vẽ.
+     * Hình chữ nhật bao lùi vào nửa bề dày nét để nét vẽ không bị cắt ở mép View.
+     */
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);

@@ -26,6 +26,12 @@ public final class NoticeDialog {
     private final View view;
     private final AlertDialog dialog;
 
+    /**
+     * Tạo hộp thoại với biểu tượng, tiêu đề, nội dung; chưa có nút nào. Thêm nút bằng negative() / positive() rồi
+     * gọi show(), ví dụ:
+     * new NoticeDialog(...).negative("Huỷ", null).positive("Đồng ý", false, () -> ...).show();
+     * Nền cửa sổ để trong suốt để thấy góc bo của layout.
+     */
     public NoticeDialog(Context c, int icon, int color, int soft, String title, String message) {
         this.c = c;
         view = LayoutInflater.from(c).inflate(R.layout.dialog_notice, null);
@@ -78,12 +84,17 @@ public final class NoticeDialog {
         return this;
     }
 
+    /** false: không cho đóng bằng Back hay bấm ra ngoài, bắt buộc phải bấm nút. */
     public NoticeDialog cancelable(boolean value) {
         dialog.setCancelable(value);
         dialog.setCanceledOnTouchOutside(value);
         return this;
     }
 
+    /**
+     * Hiện hộp thoại, rộng hết màn hình trừ lề 20dp mỗi bên. Phải chỉnh kích thước SAU khi show() thì mới có tác
+     * dụng.
+     */
     public AlertDialog show() {
         dialog.show();
         if (dialog.getWindow() != null) {

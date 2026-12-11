@@ -1,6 +1,15 @@
+/**
+ * Tạo thông báo cho khách hàng. Mỗi thông báo là 1 dòng trong bảng notifications và được dùng cho 3 việc: hiện ở màn
+ * Thông báo của app, làm nguồn cho BalanceWatcher (app đang mở hỏi tin mới mỗi vài giây), và được services/push.js
+ * đẩy qua Firebase khi app đã tắt.
+ * type: tx (biến động số dư) | promo (ưu đãi) | system (bảo mật, hồ sơ, nhắc hạn).
+ */
 const { money } = require('../utils/format');
 
-/** Thêm thông báo (dùng chung client của transaction nếu có). */
+/**
+ * Thêm 1 thông báo. client là client của transaction đang chạy (để thông báo chỉ tồn tại khi giao dịch COMMIT), hoặc
+ * truyền db nếu không ở trong transaction.
+ */
 function add(client, userId, { type, title, body, icon = 'info', txId = null }) {
     return client.query(
         `INSERT INTO notifications (user_id, type, title, body, icon, tx_id) VALUES ($1, $2, $3, $4, $5, $6)`,

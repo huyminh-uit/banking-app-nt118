@@ -1,3 +1,7 @@
+/**
+ * API /transactions: lịch sử giao dịch (có lọc + phân trang), tổng hợp theo tháng cho màn Thống kê, chi tiết và sửa
+ * danh mục 1 giao dịch.
+ */
 const express = require('express');
 const db = require('../db');
 const v = require('../utils/validate');
@@ -10,6 +14,10 @@ const { wrap } = require('../middleware/error');
 const router = express.Router();
 router.use(requireAuth);
 
+/**
+ * '2026-11-20' → mốc thời gian đầu ngày hoặc cuối ngày đó theo giờ Việt Nam. Sai định dạng trả null (coi như không
+ * lọc).
+ */
 function parseDate(s, endOfDay) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.str(s));
     if (!m) return null;
@@ -19,7 +27,13 @@ function parseDate(s, endOfDay) {
 
 /**
  * GET /transactions
- * Lọc: from, to (YYYY-MM-DD), direction (in|out), category, q (tìm tên/nội dung), before (id, để tải trang tiếp), limit
+ * Lọc: from, to (YYYY-MM-DD), direction (in|out), category, q (tìm tên / nội dung / mã), before (id, để tải trang
+ * tiếp), limit (mặc định 30, tối đa 200).
+ * Câu WHERE được ghép dần nhưng mọi giá trị người dùng gửi đều đi qua tham số $1, $2... (hàm add), không nối thẳng
+ * vào chuỗi SQL → không dính SQL injection.
+ * Phân trang theo id chứ không theo số trang: app gửi before = id cuối của trang trước. Cách này không bị lặp / sót
+ * dòng khi có giao dịch mới chen vào giữa 2 lần tải. Lấy dư 1 dòng (limit + 1) để biết còn trang sau không mà khỏi
+ * phải COUNT.
  */
 router.get('/', wrap(async (req, res) => {
     const acc = (await db.query('SELECT id FROM accounts WHERE user_id = $1', [req.user.id])).rows[0];
@@ -80,6 +94,10 @@ router.get('/summary', wrap(async (req, res) => {
     });
 }));
 
+/**
+ * Lấy giao dịch theo id nhưng chỉ khi nó thuộc tài khoản của người đang đăng nhập. Của người khác cũng trả 404 như
+ * không tồn tại.
+ */
 async function findMine(req) {
     const r = await db.query(
         `SELECT t.* FROM transactions t JOIN accounts a ON a.id = t.account_id
@@ -88,6 +106,7 @@ async function findMine(req) {
     return r.rows[0];
 }
 
+// GET /transactions/:id — chi tiết 1 giao dịch (app mở từ thông báo biến động số dư)
 router.get('/:id', wrap(async (req, res) => {
     res.json(ledger.toJson(await findMine(req)));
 }));

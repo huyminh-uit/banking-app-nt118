@@ -48,6 +48,10 @@ public final class Receipts {
                 Toast.LENGTH_SHORT).show();
     }
 
+    /**
+     * Ghi ảnh vào thư viện ảnh qua MediaStore (Android 10 trở lên, không cần xin quyền bộ nhớ). Trả false nếu ghi
+     * lỗi.
+     */
     private static boolean saveToGallery(Activity a, Bitmap bmp, String fileName) {
         ContentValues values = new ContentValues();
         values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName + ".png");

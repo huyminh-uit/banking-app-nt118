@@ -1,11 +1,18 @@
+/**
+ * API /me: hồ sơ của người đang đăng nhập và các thao tác tự phục vụ — OTP khi đã đăng nhập, đổi email / SĐT, đổi mật
+ * khẩu, mã PIN, hạn mức ngày, danh sách thiết bị đang đăng nhập.
+ * Các hằng hạn mức ở đầu file được file khác dùng lại (routes/transfers.js), sửa ở đây là đổi cho cả hệ thống.
+ */
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
 const v = require('../utils/validate');
 const otp = require('../services/otp');
 const pin = require('../services/pin');
+const face = require('./face');
 const notify = require('../services/notify');
 const ledger = require('../services/ledger');
+const { effectiveDaily, UNVERIFIED_DAILY } = require('../services/limits');
 const { verify } = require('../utils/tokens');
 const { upperVi, startOfTodayVN } = require('../utils/format');
 const { bad, forbidden, conflict, notFound } = require('../utils/errors');
@@ -18,7 +25,6 @@ router.use(requireAuth);
 const PER_TRANSACTION = 100000000;   // 100 triệu / giao dịch
 const MIN_DAILY = 10000000;
 const MAX_DAILY = 500000000;
-const UNVERIFIED_DAILY = 5000000;    // chưa xác thực CCCD: 5 triệu / ngày
 const FACE_THRESHOLD = 10000000;     // trên 10 triệu phải xác thực khuôn mặt (QĐ 2345/QĐ-NHNN)
 
 /** '2004-04-15' -> '15/04/2004' */
@@ -34,10 +40,8 @@ function maskId(id) {
     return id.slice(0, 4) + '•'.repeat(id.length - 6) + id.slice(-2);
 }
 
-function effectiveDaily(u) {
-    return u.ekyc_status === 'verified' ? u.daily_limit : Math.min(u.daily_limit, UNVERIFIED_DAILY);
-}
 
+/** Hồ sơ trả cho app. Số CCCD luôn được che bớt, app không bao giờ nhận số đầy đủ. */
 async function profileJson(u) {
     const acc = (await db.query('SELECT account_no, balance FROM accounts WHERE user_id = $1', [u.id])).rows[0];
     return {
@@ -57,12 +61,16 @@ async function profileJson(u) {
     };
 }
 
+// GET /me — hồ sơ đầy đủ (màn Thông tin cá nhân)
 router.get('/', wrap(async (req, res) => {
     res.json(await profileJson(req.user));
 }));
 
 // ---------- OTP khi đã đăng nhập ----------
 
+// POST /me/otp — xin mã OTP khi ĐÃ đăng nhập. Email nhận mã do server quyết định theo mục đích: đổi email thì gửi tới
+// email MỚI, còn lại gửi tới email hiện tại của tài khoản. Giá trị mới (email / SĐT) được cất vào payload của mã ngay
+// lúc này
 router.post('/otp', wrap(async (req, res) => {
     const u = req.user;
     const purpose = req.body.purpose;
@@ -87,6 +95,10 @@ router.post('/otp', wrap(async (req, res) => {
     throw bad('INVALID_PURPOSE', 'Loại OTP không hợp lệ');
 }));
 
+/**
+ * Kiểm tra verifyToken gửi kèm: phải đúng mục đích và đúng là của người đang đăng nhập. Trả nội dung token (có
+ * payload đã cất lúc xin mã).
+ */
 function takeOtp(req, purpose) {
     const t = verify(req.body.verifyToken, 'otp');
     if (!t || t.purpose !== purpose || t.uid !== String(req.user.id)) {
@@ -95,6 +107,9 @@ function takeOtp(req, purpose) {
     return t;
 }
 
+// PUT /me/email — đổi email. Email mới lấy từ payload trong verifyToken, KHÔNG lấy từ body, nên không thể xác thực
+// email A rồi đổi thành email B. Vẫn bắt lỗi trùng (23505) vì trong lúc chờ OTP có thể người khác vừa đăng ký email
+// đó
 router.put('/email', wrap(async (req, res) => {
     const t = takeOtp(req, 'change_email');
     try {
@@ -108,6 +123,7 @@ router.put('/email', wrap(async (req, res) => {
     res.json(await profileJson({ ...req.user, email: t.payload.newEmail }));
 }));
 
+// PUT /me/phone — đổi SĐT đăng nhập, cách làm giống đổi email
 router.put('/phone', wrap(async (req, res) => {
     const t = takeOtp(req, 'change_phone');
     try {
@@ -130,6 +146,12 @@ router.post('/password/check', wrap(async (req, res) => {
     res.json({ ok: true });
 }));
 
+// PUT /me/password — đổi mật khẩu. Cần: verifyToken của OTP đổi mật khẩu, mật khẩu hiện tại đúng, mật khẩu mới không
+// trùng 3 mật khẩu gần nhất, và faceToken (POST /face/verify cấp sau khi so khớp khuôn mặt).
+// faceToken chỉ bắt buộc với tài khoản có khuôn mặt để so: đã xác thực CCCD hoặc đã có mẫu khuôn mặt. Tài khoản chưa
+// eKYC thì server không có gì để so (/face/verify trả EKYC_REQUIRED) nên chỉ cần OTP + mật khẩu cũ.
+// faceToken được tiêu SAU CÙNG, khi các điều kiện khác đã đạt, để gõ sai mật khẩu không phải quét mặt lại.
+// Xong thì đăng xuất mọi thiết bị kể cả máy đang dùng, trả về số thiết bị KHÁC bị đăng xuất để app hiện thông báo
 router.put('/password', wrap(async (req, res) => {
     takeOtp(req, 'change_password');
     const u = req.user;
@@ -139,6 +161,9 @@ router.put('/password', wrap(async (req, res) => {
     const password = v.password(req.body.newPassword);
     for (const old of [u.password_hash, ...u.password_history]) {
         if (await bcrypt.compare(password, old)) throw bad('PASSWORD_REUSED', 'Mật khẩu mới phải khác 3 mật khẩu gần nhất');
+    }
+    if (u.face_descriptor || u.ekyc_status === 'verified') {
+        face.consume(u, req.body.faceToken, 'Đổi mật khẩu cần xác thực khuôn mặt');
     }
     const hash = await bcrypt.hash(password, 10);
     const others = await db.tx(async (c) => {
@@ -156,10 +181,13 @@ router.put('/password', wrap(async (req, res) => {
 
 // ---------- Mã PIN ----------
 
+// POST /me/pin/verify — kiểm tra PIN, đúng thì trả pinToken để gửi kèm thao tác thật (xem services/pin.js)
 router.post('/pin/verify', wrap(async (req, res) => {
     res.json({ pinToken: await pin.check(req.user, v.str(req.body.pin)) });
 }));
 
+// PUT /me/pin — đổi PIN giao dịch. Phải nhập đúng PIN hiện tại (sai vẫn bị tính vào 3 lần khoá), PIN mới không được
+// yếu và phải khác PIN cũ. pin.check + pin.consume gọi liền nhau ở đây chỉ để tận dụng phần đếm sai / khoá của check
 router.put('/pin', wrap(async (req, res) => {
     const u = req.user;
     const newPin = v.pin(req.body.newPin);
@@ -178,6 +206,10 @@ router.put('/pin', wrap(async (req, res) => {
 
 // ---------- Hạn mức ----------
 
+/**
+ * Thông tin hạn mức cho màn Hạn mức chuyển tiền: mức mỗi giao dịch, mức ngày tự đặt, mức đang áp dụng thật, đã dùng
+ * hôm nay, khoảng được phép đặt, ngưỡng phải quét khuôn mặt.
+ */
 async function limitsJson(u) {
     const acc = (await db.query('SELECT id FROM accounts WHERE user_id = $1', [u.id])).rows[0];
     return {
@@ -192,10 +224,13 @@ async function limitsJson(u) {
     };
 }
 
+// GET /me/limits
 router.get('/limits', wrap(async (req, res) => {
     res.json(await limitsJson(req.user));
 }));
 
+// PUT /me/limits — đổi hạn mức ngày (cần pinToken): 10–500 triệu, tròn triệu. Tài khoản chưa eKYC vẫn đặt được nhưng
+// mức áp dụng thật bị chặn ở 5 triệu (services/limits.js)
 router.put('/limits', wrap(async (req, res) => {
     pin.consume(req.user, req.body.pinToken);
     const daily = Number(req.body.daily);
@@ -208,6 +243,7 @@ router.put('/limits', wrap(async (req, res) => {
 
 // ---------- Thiết bị đăng nhập ----------
 
+// GET /me/sessions — các thiết bị đang đăng nhập (phiên chưa thu hồi và chưa hết hạn), đánh dấu máy đang gọi
 router.get('/sessions', wrap(async (req, res) => {
     const r = await db.query(
         `SELECT id, device_name, ip, created_at, last_used_at FROM sessions
@@ -218,6 +254,8 @@ router.get('/sessions', wrap(async (req, res) => {
     })));
 }));
 
+// DELETE /me/sessions/:id — đăng xuất từ xa 1 thiết bị. Điều kiện user_id trong câu UPDATE để không ai thu hồi được
+// phiên của người khác
 router.delete('/sessions/:id', wrap(async (req, res) => {
     const r = await db.query('UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL',
         [req.params.id, req.user.id]);

@@ -1,3 +1,6 @@
+/**
+ * API /home cho màn Trang chủ của app.
+ */
 const express = require('express');
 const db = require('../db');
 const ledger = require('../services/ledger');

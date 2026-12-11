@@ -36,7 +36,13 @@ import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.ui.auth.OtpActivity;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 40: thông tin cá nhân. Chỉ đổi được ảnh đại diện, số điện thoại và email. */
+/**
+ * Màn 40: thông tin cá nhân. Họ tên, ngày sinh, số CCCD, địa chỉ lấy từ hồ sơ eKYC nên không sửa được ở đây. Chỉ
+ * đổi được 3 thứ:
+ * - Ảnh đại diện: chỉ lưu trên máy này, không gửi lên server.
+ * - Số điện thoại, email: phải qua OTP. Đổi email thì mã gửi tới email MỚI (chứng minh email đó là của mình), đổi
+ * SĐT thì mã gửi tới email đang dùng.
+ */
 public class ProfileInfoActivity extends AppCompatActivity {
 
     private LinearLayout rows;
@@ -57,6 +63,10 @@ public class ProfileInfoActivity extends AppCompatActivity {
                 }
             });
 
+    /**
+     * OTP đúng thì gọi API đổi email / SĐT kèm verifyToken. Giá trị mới không cần gửi lại: server đã giữ nó từ lúc
+     * xin mã OTP.
+     */
     private final ActivityResultLauncher<Intent> otp = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() != RESULT_OK || pendingValue == null) return;
@@ -70,6 +80,10 @@ public class ProfileInfoActivity extends AppCompatActivity {
                 pendingValue = null;
             });
 
+    /**
+     * Vẽ ngay bằng dữ liệu đang nhớ rồi tải hồ sơ đầy đủ (GET /me). Khôi phục giá trị đang chờ OTP nếu màn bị dựng
+     * lại trong lúc ở màn OTP.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -97,6 +111,7 @@ public class ProfileInfoActivity extends AppCompatActivity {
         }, Api.toast(this));
     }
 
+    /** Giữ giá trị đang chờ xác thực qua lần dựng lại màn. */
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
@@ -104,10 +119,14 @@ public class ProfileInfoActivity extends AppCompatActivity {
         out.putString("pendingValue", pendingValue);
     }
 
+    /** Trường chưa có dữ liệu (tài khoản chưa làm eKYC) thì hiện "Chưa xác thực CCCD". */
     private String or(String v) {
         return v == null || v.isEmpty() ? "Chưa xác thực CCCD" : v;
     }
 
+    /**
+     * Các dòng thông tin, chia 2 nhóm bằng 1 đường kẻ: thông tin giấy tờ (không sửa được) và thông tin liên hệ.
+     */
     private void renderRows() {
         Dto.Profile p = AccountStore.profile();
         rows.removeAllViews();
@@ -130,6 +149,7 @@ public class ProfileInfoActivity extends AppCompatActivity {
 
     // ---------------- Ảnh đại diện ----------------
 
+    /** Bấm vào ảnh đại diện: chưa có ảnh thì mở chọn ảnh luôn, có rồi thì hỏi đổi hay xoá. */
     private void chooseAvatar() {
         File f = Profile.avatarFile(this);
         if (!f.exists()) {
@@ -150,6 +170,7 @@ public class ProfileInfoActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Mở trình chọn ảnh của hệ thống (chỉ ảnh, không cần xin quyền bộ nhớ). */
     private void launchPicker() {
         pickAvatar.launch(new PickVisualMediaRequest.Builder()
                 .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
@@ -182,6 +203,7 @@ public class ProfileInfoActivity extends AppCompatActivity {
         }
     }
 
+    /** Hiện ảnh đại diện đã lưu, chưa có thì ẩn để lộ ô chữ cái đầu tên bên dưới. */
     private void showAvatar() {
         File f = Profile.avatarFile(this);
         Bitmap bmp = f.exists() ? BitmapFactory.decodeFile(f.getAbsolutePath()) : null;
@@ -191,6 +213,7 @@ public class ProfileInfoActivity extends AppCompatActivity {
 
     // ---------------- Đổi SĐT / email ----------------
 
+    /** Nút Cập nhật: hỏi muốn đổi SĐT hay email. */
     private void chooseField() {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Bạn muốn cập nhật")
@@ -198,6 +221,10 @@ public class ProfileInfoActivity extends AppCompatActivity {
                 .show();
     }
 
+    /**
+     * Hộp thoại nhập SĐT / email mới. Kiểm tra định dạng và không trùng giá trị cũ, hợp lệ thì nhớ lại giá trị rồi
+     * sang màn OTP.
+     */
     private void askValue(boolean isEmail) {
         View view = getLayoutInflater().inflate(R.layout.dialog_input, null);
         TextInputLayout til = view.findViewById(R.id.til);
@@ -252,6 +279,7 @@ public class ProfileInfoActivity extends AppCompatActivity {
         });
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }

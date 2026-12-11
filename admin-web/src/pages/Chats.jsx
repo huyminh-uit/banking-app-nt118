@@ -1,10 +1,19 @@
+/**
+ * Hỗ trợ trực tuyến: nhân viên trả lời tin nhắn khách gửi từ màn Hỗ trợ trên app. Bên trái là danh sách hội thoại,
+ * bên phải là khung chat của hội thoại đang chọn (#/chats/<userId>).
+ * Không dùng WebSocket: trang hỏi server định kỳ (danh sách 5 giây, tin nhắn 3 giây). Các request này gắn background:
+ * true để không bị tính là thao tác, nếu không thì cứ để mở trang chat là phiên không bao giờ tự hết hạn.
+ */
 import React, { useEffect, useRef, useState } from 'react';
 import { api, imageUrl } from '../api.js';
 import { go } from '../route.js';
 import { ago, dateTime } from '../format.js';
 import { Card, Empty, ErrorBox, Button, Tabs, Confirm, Modal, toast } from '../ui.jsx';
 
-/** Ảnh khách gửi trong chat (cần token nên tải về dạng blob). */
+/**
+ * Ảnh khách gửi trong chat. Cần token nên tải về dạng blob rồi mới hiện, giống ảnh eKYC. 3 trạng thái của src: null =
+ * đang tải, '' = tải lỗi, còn lại là đường dẫn blob.
+ */
 function ChatImage({ id }) {
     const [src, setSrc] = useState(null);
     const [zoom, setZoom] = useState(false);
@@ -23,6 +32,7 @@ function ChatImage({ id }) {
     );
 }
 
+/** Câu trả lời soạn sẵn, bấm là gửi luôn. */
 const QUICK = [
     'Dạ em chào anh/chị, em có thể hỗ trợ gì ạ?',
     'Anh/chị vui lòng cho em xin số tài khoản và thời gian giao dịch ạ.',
@@ -30,6 +40,14 @@ const QUICK = [
     'Cảm ơn anh/chị đã liên hệ Banking App ạ.'
 ];
 
+/**
+ * Khung chat với 1 khách. Chỉ hỏi tin MỚI: last giữ id tin nhắn cuối đã có, mỗi 3 giây gọi ?after=<id đó> rồi nối
+ * thêm vào danh sách, không tải lại cả cuộc trò chuyện.
+ * last để trong useRef vì hàm load nằm trong setInterval; nếu dùng state thì hàm đó cứ thấy mãi giá trị lúc mới tạo
+ * và sẽ tải trùng tin.
+ * Tin mình vừa gửi được thêm vào ngay từ câu trả lời của POST và đẩy last lên, để lượt hỏi kế tiếp không lấy lại
+ * chính tin đó. Enter để gửi, Shift+Enter xuống dòng.
+ */
 function Thread({ userId, onChanged }) {
     const [items, setItems] = useState([]);
     const [text, setText] = useState('');
@@ -96,6 +114,10 @@ function Thread({ userId, onChanged }) {
     );
 }
 
+/**
+ * Danh sách hội thoại (đang mở / đã kết thúc), tự làm mới mỗi 5 giây. n là số tăng lên khi khung chat có thay đổi
+ * (vừa trả lời, vừa kết thúc) để danh sách tải lại ngay chứ không chờ đủ 5 giây.
+ */
 export default function Chats({ param }) {
     const [status, setStatus] = useState('open');
     const [list, setList] = useState([]);

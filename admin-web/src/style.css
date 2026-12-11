@@ -357,3 +357,10 @@ input, select, textarea { border-radius: 5px; padding: 6px 9px; }
 input.code { font-size: 24px; letter-spacing: 0.4em; text-align: center; font-family: Consolas, 'Roboto Mono', monospace; }
 .chat { height: calc(100vh - 130px); }
 @media (max-width: 1100px) { .top-right .today { display: none; } }
+
+/* Trang Giám sát Trợ lý AI: hội thoại của 1 khách. Câu trả lời của trợ lý nằm bên phải, câu bị khách chê viền đỏ */
+.qa { max-height: calc(100vh - 400px); min-height: 320px; border: 1px solid var(--border); border-radius: 8px; }
+.qa > .btn { align-self: center; }
+.msg-bot { align-self: flex-end; align-items: flex-end; }
+.msg-bot .bubble { background: var(--primary-soft); }
+.msg-bad .bubble { border-color: var(--red); background: var(--red-soft); }

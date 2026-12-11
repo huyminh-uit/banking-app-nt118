@@ -1,11 +1,34 @@
+/**
+ * Màn đăng nhập của nhân viên. Không phải 1 lần gọi API mà là chuỗi bước do server dẫn: sau mỗi bước server trả về 1
+ * ticket (vé tạm, sống ngắn) và next = bước kế tiếp; token phiên thật chỉ được cấp ở bước cuối, sau khi nhập đúng mã
+ * 2 bước.
+ *   login    → nhập tên đăng nhập + mật khẩu
+ *   password → buộc đổi mật khẩu (lần đầu dùng mật khẩu được cấp, hoặc mật khẩu quá 90 ngày)
+ *   enroll   → lần đầu: quét QR để gắn app Authenticator, rồi nhập mã
+ *   totp     → các lần sau: nhập mã 6 số
+ * Phía server là backend/src/admin/staffAuth.js.
+ */
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { api, auth } from '../api.js';
 import { ErrorBox } from '../ui.jsx';
 
+/**
+ * Quy tắc mật khẩu hiện dưới ô nhập. Chỉ là chữ hướng dẫn; kiểm tra thật nằm ở server, đổi quy tắc thì phải sửa cả 2
+ * nơi.
+ */
 const RULES = 'Từ 10 ký tự, có chữ hoa, chữ thường, số và ký tự đặc biệt; không chứa tên đăng nhập; không trùng 3 mật khẩu gần nhất.';
 
-/** Đăng nhập 3 bước: mật khẩu → (đổi mật khẩu lần đầu / hết hạn) → mã xác thực 2 bước. */
+/**
+ * notice là lý do bị đưa về đây (phiên hết hạn, tự đăng xuất...), App truyền vào để hiện phía trên ô nhập.
+ * Mấy hàm bên trong:
+ * - advance(r): nhận câu trả lời của 1 bước, cất ticket, chuyển sang bước r.next. Nếu bước tới là enroll thì gọi luôn
+ * /auth/totp/setup lấy khoá bí mật và vẽ mã QR ngay trên trình duyệt (thư viện qrcode), khoá không đi qua dịch vụ nào
+ * bên ngoài.
+ * - run(fn): bọc phần chung của các nút gửi (chặn tải lại trang, khoá nút, hiện lỗi). Ticket hết hạn giữa chừng
+ * (TICKET_EXPIRED) thì quay về bước đầu.
+ * - doTotp dùng chung cho cả enroll và totp, vì với server cả hai đều là "nhập đúng mã thì cho vào".
+ */
 export default function Login({ onLogin, notice }) {
     const [step, setStep] = useState('login');      // login | password | enroll | totp
     const [ticket, setTicket] = useState(null);

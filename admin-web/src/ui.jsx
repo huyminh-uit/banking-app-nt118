@@ -1,22 +1,38 @@
+/**
+ * Các thành phần giao diện dùng chung cho mọi trang của web nội bộ: nhãn trạng thái, nút, thẻ nội dung, hộp thoại,
+ * phân trang, thông báo góc màn hình, và hook useLoad để tải dữ liệu.
+ * Trang nào cũng ghép từ mấy thứ này nên giao diện đồng nhất; muốn đổi kiểu nút hay hộp thoại thì sửa ở đây (và
+ * style.css) là đổi toàn bộ.
+ */
 import React, { useEffect, useState } from 'react';
 
+/** Nhãn màu nhỏ. tone: gray, green, amber, red, blue (ứng với lớp .badge-... trong style.css). */
 export function Badge({ tone = 'gray', children }) {
     return <span className={'badge badge-' + tone}>{children}</span>;
 }
 
+/**
+ * Mã trạng thái → màu nhãn. Dùng chung cho mọi loại (eKYC, khoản vay, thẻ, phiếu tra soát, cảnh báo) vì các mã trùng
+ * tên thì cùng ý nghĩa; mã không có ở đây ra màu xám.
+ */
 const TONE = {
     pending: 'amber', active: 'green', verified: 'green', approved: 'green', closed: 'gray', rejected: 'red', cancelled: 'gray',
     locked: 'red', lost: 'red', none: 'gray', open: 'blue', processing: 'amber', resolved: 'green', cleared: 'gray', confirmed: 'red',
     high: 'red', medium: 'amber', low: 'gray'
 };
+/** Nhãn trạng thái: màu lấy từ TONE, chữ lấy từ bảng labels truyền vào (EKYC, LOAN, CARD... trong format.js). */
 export function StatusBadge({ value, labels }) {
     return <Badge tone={TONE[value] || 'gray'}>{(labels && labels[value]) || value}</Badge>;
 }
 
+/**
+ * Nút bấm. kind: default, primary, danger. Mọi thuộc tính khác (onClick, disabled...) chuyển thẳng xuống thẻ button.
+ */
 export function Button({ kind = 'default', small, ...props }) {
     return <button {...props} className={`btn btn-${kind}${small ? ' btn-sm' : ''} ${props.className || ''}`} />;
 }
 
+/** Khung nội dung có tiêu đề, bên phải tiêu đề đặt được nút (actions). */
 export function Card({ title, actions, children, className = '' }) {
     return (
         <section className={'card ' + className}>
@@ -31,19 +47,29 @@ export function Card({ title, actions, children, className = '' }) {
     );
 }
 
+/** Dòng chữ mờ khi danh sách trống. */
 export function Empty({ children = 'Không có dữ liệu' }) {
     return <div className="empty">{children}</div>;
 }
 
+/** Vòng xoay "Đang tải…". */
 export function Loading() {
     return <div className="empty"><span className="spinner" /> Đang tải…</div>;
 }
 
+/**
+ * Hộp báo lỗi màu đỏ, không có lỗi thì không vẽ gì. Nhận thẳng đối tượng lỗi bắt được (ApiError có message tiếng Việt
+ * từ server).
+ */
 export function ErrorBox({ error }) {
     if (!error) return null;
     return <div className="alert alert-error">{error.message || String(error)}</div>;
 }
 
+/**
+ * Bảng 2 cột "tên trường – giá trị" cho trang chi tiết. items là mảng [tên, giá trị]; phần tử false / null bị bỏ qua
+ * nên viết được điều kiện ngay trong mảng: can('x') && ['Số dư', ...]. Giá trị trống hiện dấu gạch.
+ */
 export function Rows({ items }) {
     return (
         <dl className="rows">
@@ -57,6 +83,11 @@ export function Rows({ items }) {
     );
 }
 
+/**
+ * Hộp thoại. Đóng bằng nút ×, phím Esc, hoặc bấm ra vùng tối bên ngoài.
+ * Dùng onMouseDown chứ không onClick cho vùng tối: nếu dùng onClick thì bôi đen chữ trong ô nhập rồi lỡ thả chuột ra
+ * ngoài cũng làm đóng hộp, mất nội dung đang gõ.
+ */
 export function Modal({ title, onClose, children, footer, wide }) {
     useEffect(() => {
         const esc = (e) => e.key === 'Escape' && onClose();
@@ -77,7 +108,11 @@ export function Modal({ title, onClose, children, footer, wide }) {
     );
 }
 
-/** Hộp nhập lý do (từ chối hồ sơ, khoá tài khoản...). */
+/**
+ * Hộp nhập lý do (từ chối hồ sơ, khoá tài khoản...). Bắt buộc có lý do vì lý do được ghi vào nhật ký kiểm toán và
+ * nhiều khi gửi cho khách. presets là các lý do hay dùng, bấm là điền sẵn.
+ * onSubmit chạy xong mới đóng hộp; nếu server báo lỗi thì hiện lỗi ngay trong hộp và giữ nguyên nội dung để sửa.
+ */
 export function ReasonModal({ title, label = 'Lý do', confirmText = 'Xác nhận', danger = true, presets = [], intro, onSubmit, onClose }) {
     const [reason, setReason] = useState('');
     const [busy, setBusy] = useState(false);
@@ -114,6 +149,7 @@ export function ReasonModal({ title, label = 'Lý do', confirmText = 'Xác nhậ
     );
 }
 
+/** Hộp hỏi lại trước thao tác quan trọng. Trong lúc đang gửi thì khoá nút để khỏi bấm 2 lần. */
 export function Confirm({ title, message, confirmText = 'Đồng ý', onConfirm, onClose, kind = 'primary' }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
@@ -137,6 +173,7 @@ export function Confirm({ title, message, confirmText = 'Đồng ý', onConfirm,
     );
 }
 
+/** Dãy thẻ chuyển nội dung. items: [khoá, tên, số đếm (không bắt buộc)]. */
 export function Tabs({ value, onChange, items }) {
     return (
         <div className="tabs" role="tablist">
@@ -149,6 +186,7 @@ export function Tabs({ value, onChange, items }) {
     );
 }
 
+/** Phân trang; chỉ có 1 trang thì ẩn. */
 export function Pager({ page, total, limit = 20, onChange }) {
     const pages = Math.max(1, Math.ceil(total / limit));
     if (pages <= 1) return null;
@@ -162,7 +200,11 @@ export function Pager({ page, total, limit = 20, onChange }) {
     );
 }
 
-/** Thông báo nhỏ góc màn hình sau thao tác thành công. */
+/**
+ * Thông báo nhỏ góc màn hình sau thao tác thành công, tự biến mất sau 3 giây.
+ * Trang nào cũng gọi được toast('...') như 1 hàm thường mà không cần truyền props: component Toasts (App đặt 1 lần ở
+ * cuối khung) lúc được vẽ sẽ gán hàm thêm thông báo của nó vào biến pushToast, toast() chỉ việc gọi qua biến đó.
+ */
 let pushToast = () => {};
 export function toast(msg) { pushToast(msg); }
 export function Toasts() {
@@ -177,7 +219,12 @@ export function Toasts() {
     return <div className="toasts">{items.map((t) => <div key={t.id} className="toast">{t.msg}</div>)}</div>;
 }
 
-/** Tải dữ liệu theo deps, có reload(). */
+/**
+ * Hook tải dữ liệu, trang nào cũng dùng: const { data, error, loading, reload } = useLoad(() => api('/loans'),
+ * [tab]). Tự tải lại khi deps đổi; reload() để tải lại sau khi vừa thao tác xong.
+ * Biến alive để bỏ qua kết quả về trễ: người dùng đổi bộ lọc liên tục thì request cũ có thể về sau request mới, không
+ * chặn thì bảng hiện dữ liệu của bộ lọc cũ.
+ */
 export function useLoad(fn, deps = []) {
     const [state, setState] = useState({ data: null, error: null, loading: true });
     const [n, setN] = useState(0);
@@ -202,7 +249,10 @@ export function Stat({ label, value, sub, tone, href }) {
     return href ? <a className="stat stat-link" href={href}>{body}</a> : <div className="stat">{body}</div>;
 }
 
-/** Biểu mẫu trong hộp thoại: tự lo trạng thái đang gửi và lỗi. */
+/**
+ * Biểu mẫu trong hộp thoại: lo sẵn trạng thái đang gửi và hiện lỗi, trang chỉ cần đưa các ô nhập (children) và hàm
+ * onSubmit. onSubmit ném lỗi thì hộp không đóng.
+ */
 export function FormModal({ title, confirmText = 'Gửi', kind = 'primary', wide, onSubmit, onClose, children }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
@@ -227,6 +277,7 @@ export function FormModal({ title, confirmText = 'Gửi', kind = 'primary', wide
     );
 }
 
+/** Khung ghi chú / lưu ý trong trang. tone: info (mặc định), warn, ok. */
 export function Note({ tone = 'info', children }) {
     return <div className={'note note-' + tone}>{children}</div>;
 }

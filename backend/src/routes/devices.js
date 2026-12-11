@@ -1,3 +1,7 @@
+/**
+ * API /me/devices: app đăng ký / gỡ FCM token để nhận thông báo đẩy. Token gắn với phiên đăng nhập, nên đăng xuất
+ * (hoặc bị thu hồi phiên) là máy đó thôi nhận thông báo.
+ */
 const express = require('express');
 const db = require('../db');
 const v = require('../utils/validate');

@@ -1,8 +1,18 @@
+/**
+ * Giám sát giao dịch: danh sách cảnh báo do server tự quét ra theo 4 quy tắc (giao dịch giá trị lớn, chuyển tiền dồn
+ * dập, chia nhỏ giao dịch sát ngưỡng xác thực, tài khoản mới mở nhận tiền lớn; ngưỡng nằm ở trang Tham số hệ thống).
+ * Cảnh báo KHÔNG tự chặn giao dịch, nó chỉ là tín hiệu để người giám sát xác minh rồi kết luận. Phía server:
+ * backend/src/admin/alerts.js.
+ */
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { money, dateTime, ago, ALERT, SEVERITY } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, StatusBadge, Badge, Button, Tabs, FormModal, Note, toast, useLoad } from '../ui.jsx';
 
+/**
+ * Hộp kết luận 1 cảnh báo: hợp lệ (bỏ qua) hoặc xác nhận rủi ro. Khi xác nhận rủi ro có thể tick khoá luôn tài khoản
+ * khách trong cùng lần gửi, khỏi phải sang trang Khách hàng làm thêm bước nữa.
+ */
 function Resolve({ alert, onClose, onDone }) {
     const [outcome, setOutcome] = useState('cleared');
     const [note, setNote] = useState('');
@@ -33,6 +43,10 @@ function Resolve({ alert, onClose, onDone }) {
     );
 }
 
+/**
+ * Server tự quét mỗi 20 giây; nút "Quét ngay" (POST /alerts/scan) dùng lúc demo hoặc khi muốn thấy kết quả liền. Nút
+ * Kết luận chỉ hiện với người có quyền xử lý (server trả cờ canHandle).
+ */
 export default function Alerts({ counts }) {
     const [status, setStatus] = useState('open');
     const [dialog, setDialog] = useState(null);

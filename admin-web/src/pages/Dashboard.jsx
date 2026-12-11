@@ -1,10 +1,20 @@
+/**
+ * Trang Tổng quan: các ô số liệu, biểu đồ 7 ngày và danh sách việc đang chờ.
+ * Chỉ gọi 1 API là GET /dashboard. Server tự bỏ những phần người này không có quyền xem, nên trang không kiểm tra
+ * quyền mà chỉ cần "có trường nào thì vẽ ô đó" (d.customers && ..., d.system && ...). Mỗi chức danh vì vậy thấy 1
+ * trang Tổng quan khác nhau.
+ */
 import React from 'react';
 import { api } from '../api.js';
 import { can } from '../session.js';
 import { vnd, money, date } from '../format.js';
 import { Card, Loading, ErrorBox, Stat, useLoad } from '../ui.jsx';
 
-/** Biểu đồ cột giá trị giao dịch 7 ngày (SVG tự vẽ). */
+/**
+ * Biểu đồ cột giá trị giao dịch 7 ngày, tự vẽ bằng SVG cho khỏi kéo cả thư viện biểu đồ vào chỉ vì 7 cái cột. Cột cao
+ * nhất chiếm hết chiều cao, các cột khác theo tỉ lệ; ngày không có giao dịch vẫn vẽ 1 vạch 2px để thấy là có ngày đó.
+ * Số trên đầu cột tính bằng triệu đồng.
+ */
 function Chart({ days }) {
     const max = Math.max(...days.map((d) => d.volume), 1);
     const W = 640, H = 200, pad = 28, bw = (W - pad * 2) / days.length;
@@ -26,18 +36,27 @@ function Chart({ days }) {
     );
 }
 
+/**
+ * Các dòng "việc cần xử lý": [trường trong d.todo, chữ hiển thị, trang mở ra khi bấm]. Server chỉ trả những trường
+ * thuộc việc của chức danh đang đăng nhập, dòng nào không có trường thì không hiện.
+ */
 const TODO = [
     ['approvals', 'Yêu cầu chờ tôi phê duyệt', 'approvals'],
     ['myRequests', 'Yêu cầu tôi lập đang chờ duyệt', 'approvals'],
     ['ekyc', 'Hồ sơ eKYC chờ duyệt', 'ekyc'],
     ['loans', 'Hồ sơ vay chờ thẩm định', 'loans'],
     ['credit', 'Hồ sơ thẻ tín dụng chờ thẩm định', 'cards'],
+    ['cardsOverdue', 'Thẻ tín dụng quá hạn thanh toán', 'cards'],
     ['cases', 'Phiếu tra soát đang mở', 'cases'],
     ['casesOverdue', 'Phiếu tra soát trễ hạn', 'cases'],
     ['alerts', 'Cảnh báo giao dịch chờ xem xét', 'alerts'],
     ['chats', 'Khách đang chờ trả lời', 'chats']
 ];
 
+/**
+ * Phần số đếm ở menu bên trái cũng lấy từ API này nhưng do App tự hỏi lại mỗi 20 giây; trang này chỉ tải 1 lần khi
+ * mở.
+ */
 export default function Dashboard({ staff }) {
     const { data: d, error, loading } = useLoad(() => api('/dashboard'));
     if (loading && !d) return <Loading />;

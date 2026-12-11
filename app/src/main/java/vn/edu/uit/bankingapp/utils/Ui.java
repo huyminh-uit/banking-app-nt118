@@ -26,14 +26,17 @@ public final class Ui {
 
     private Ui() {}
 
+    /** Đổi dp sang pixel theo mật độ màn hình. */
     public static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
 
+    /** Lấy màu từ R.color. */
     public static int color(Context c, int res) {
         return ContextCompat.getColor(c, res);
     }
 
+    /** Màu ở dạng ColorStateList, dùng cho setBackgroundTintList / setImageTintList. */
     public static ColorStateList tint(Context c, int res) {
         return ColorStateList.valueOf(color(c, res));
     }

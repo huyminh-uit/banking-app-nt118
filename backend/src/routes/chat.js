@@ -1,3 +1,9 @@
+/**
+ * API /chat (phía khách hàng): nhắn tin với nhân viên hỗ trợ. Mỗi khách có đúng 1 cuộc trò chuyện (chat_threads), tin
+ * nhắn nằm trong chat_messages. Nhân viên trả lời trên web nội bộ (admin/ops.js).
+ * Không dùng WebSocket: app đang mở màn chat thì vài giây hỏi tin mới 1 lần (GET /chat/messages?after=<id tin cuối>).
+ * Đơn giản, đủ dùng cho quy mô đồ án.
+ */
 const express = require('express');
 const db = require('../db');
 const v = require('../utils/validate');
@@ -9,8 +15,10 @@ const { wrap } = require('../middleware/error');
 const router = express.Router();
 router.use(requireAuth);
 
+const HANDOFF = 'Khách yêu cầu gặp nhân viên (chuyển từ Trợ lý AI).';
 const WELCOME = 'Chào bạn, Banking App có thể giúp gì cho bạn? Nhân viên sẽ phản hồi trong ít phút (8:00–22:00 hằng ngày).';
 
+/** Tin nhắn trả cho app. sender: user | staff | system. Ảnh không gửi kèm ở đây, app tải riêng theo id tin nhắn. */
 function msgJson(m) {
     return { id: m.id, sender: m.sender, staffName: m.staff_name, body: m.body, hasImage: !!m.image_path, createdAt: m.created_at };
 }
@@ -49,6 +57,27 @@ router.post('/messages', wrap(async (req, res) => {
         return r.rows[0];
     });
     res.status(201).json(msgJson(m));
+}));
+
+// POST /chat/handoff — khách bấm "Gặp nhân viên" trong khung chat với Trợ lý AI. Chỉ mở màn chat thôi thì nhân viên
+// chưa biết gì (hội thoại chỉ nổi lên web nội bộ khi khách gửi tin), nên app gọi API này trước khi mở màn chat:
+// ghi 1 dòng hệ thống vào hội thoại và tăng unread_staff, nhờ đó mục "Hỗ trợ trực tuyến" trên web nội bộ hiện số
+// chờ và hội thoại lên đầu danh sách. Dòng đó kèm câu khách vừa hỏi trợ lý (lấy từ assistant_logs trong 30 phút gần
+// đây, không nhận từ app) để nhân viên biết khách đang cần gì, khách không phải gõ lại. Khách cũng thấy dòng này.
+// Bấm lại khi dòng yêu cầu vẫn là tin cuối cùng thì không ghi thêm.
+router.post('/handoff', wrap(async (req, res) => {
+    const uid = req.user.id;
+    await ensureThread(uid);
+    const last = (await db.query('SELECT sender, body FROM chat_messages WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [uid])).rows[0];
+    if (last && last.sender === 'system' && last.body.startsWith(HANDOFF)) return res.json({ ok: true, repeated: true });
+    const asked = (await db.query(`SELECT question FROM assistant_logs WHERE user_id = $1 AND created_at > now() - interval '30 minutes'
+        ORDER BY id DESC LIMIT 1`, [uid])).rows[0];
+    const body = HANDOFF + (asked ? ` Câu khách vừa hỏi trợ lý: "${asked.question.slice(0, 300)}"` : '');
+    await db.tx(async (c) => {
+        await c.query(`INSERT INTO chat_messages (user_id, sender, body) VALUES ($1, 'system', $2)`, [uid, body]);
+        await c.query(`UPDATE chat_threads SET status = 'open', last_message_at = now(), unread_staff = unread_staff + 1 WHERE user_id = $1`, [uid]);
+    });
+    return res.status(201).json({ ok: true });
 }));
 
 // POST /chat/images (multipart: image) — gửi ảnh chụp màn hình / biên lai cho nhân viên

@@ -34,7 +34,11 @@ import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 59: thẻ của tôi. Vuốt ngang nếu có nhiều thẻ; bên dưới là các loại thẻ có thể mở thêm. */
+/**
+ * Màn 59: thẻ của tôi. Phần trên là các thẻ đang có, vuốt ngang để đổi thẻ (ViewPager2); tên, trạng thái và 4 nút
+ * thao tác bên dưới đổi theo thẻ đang xem. Phần dưới cùng liệt kê các loại thẻ chưa có để mở thêm.
+ * Xem số thẻ và mở khoá ở đây làm y như ở màn chi tiết thẻ (đều qua PinSheet và lớp Cards).
+ */
 public class MyCardsActivity extends AppCompatActivity {
 
     private static final long SHOW_NUMBER_MS = 30_000;
@@ -45,6 +49,10 @@ public class MyCardsActivity extends AppCompatActivity {
     private LinearLayout dots;
     private Cards.Type showingFull = null;   // thẻ đang hiện đủ số
 
+    /**
+     * Tính chiều cao khung vuốt theo bề ngang màn hình, vì CardFaceView tự suy chiều cao từ chiều rộng. Vuốt sang
+     * thẻ khác thì cập nhật phần thông tin bên dưới.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -67,6 +75,10 @@ public class MyCardsActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Tải lại danh sách thẻ mỗi lần màn hiện lên (vừa mở thẻ mới, vừa khoá thẻ ở màn chi tiết...). Giữ nguyên vị
+     * trí thẻ đang xem nếu còn.
+     */
     @Override
     protected void onResume() {
         super.onResume();
@@ -82,6 +94,7 @@ public class MyCardsActivity extends AppCompatActivity {
         });
     }
 
+    /** Thẻ đang nằm giữa khung vuốt. Kẹp chỉ số trong khoảng hợp lệ phòng lúc danh sách vừa ngắn đi. */
     private Cards.Type current() {
         return owned.get(Math.max(0, Math.min(pager.getCurrentItem(), owned.size() - 1)));
     }
@@ -135,6 +148,7 @@ public class MyCardsActivity extends AppCompatActivity {
         addAction(grid, R.drawable.ic_settings, "Cài đặt", () -> CardDetailActivity.open(this, t.key));
     }
 
+    /** 1 trong 4 nút thao tác (khoá, xem số, hạn mức, cài đặt), chia đều 4 cột. */
     private void addAction(GridLayout grid, int icon, String label, Runnable action) {
         View item = getLayoutInflater().inflate(R.layout.item_quick_action, grid, false);
         ImageView iv = item.findViewById(R.id.ivIcon);
@@ -150,6 +164,10 @@ public class MyCardsActivity extends AppCompatActivity {
         grid.addView(item);
     }
 
+    /**
+     * Nút Khoá thẻ / Mở khoá. Khoá thì chỉ hỏi lại 1 câu; mở khoá phải nhập PIN; thẻ đã báo mất hoặc bị ngân hàng
+     * khoá thì không tự mở được.
+     */
     private void toggleLock(Cards.Type t) {
         if (Cards.setting(this, t.key, Cards.SET_LOST)) {
             Toast.makeText(this, "Thẻ đã báo mất, không mở khoá được", Toast.LENGTH_SHORT).show();
@@ -222,6 +240,7 @@ public class MyCardsActivity extends AppCompatActivity {
         });
     }
 
+    /** Vẽ lại hình thẻ trong khung vuốt và phần thông tin bên dưới (không gọi server). */
     private void refresh() {
         if (pager.getAdapter() != null) pager.getAdapter().notifyDataSetChanged();
         bindInfo();
@@ -262,6 +281,7 @@ public class MyCardsActivity extends AppCompatActivity {
         }
     }
 
+    /** Cấp từng trang cho khung vuốt, mỗi trang là 1 hình thẻ. Bấm vào hình thẻ mở màn chi tiết. */
     private class PageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         @NonNull
         @Override
@@ -287,12 +307,14 @@ public class MyCardsActivity extends AppCompatActivity {
         }
     }
 
+    /** Huỷ hẹn giờ tự ẩn số thẻ. */
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
+    /** Mở màn Thẻ của tôi. */
     public static void open(android.content.Context c) {
         c.startActivity(new Intent(c, MyCardsActivity.class));
     }

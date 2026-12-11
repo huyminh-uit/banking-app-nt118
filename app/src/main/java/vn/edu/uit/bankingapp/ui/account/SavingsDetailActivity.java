@@ -29,12 +29,19 @@ public class SavingsDetailActivity extends AppCompatActivity {
 
     private static final String EXTRA_CODE = "code";
 
+    /** code là mã sổ. Sổ phải có sẵn trong danh sách Savings đang nhớ. */
     public static void open(Context c, String code) {
         c.startActivity(new Intent(c, SavingsDetailActivity.class).putExtra(EXTRA_CODE, code));
     }
 
     private Savings.Book book;
 
+    /**
+     * Hiện thông tin sổ lấy từ Savings.find: tiến độ gửi, ngày mở / đáo hạn, lãi, hình thức nhận lãi, cách xử lý
+     * khi đến hạn.
+     * Dòng cảnh báo cuối màn nêu rõ nếu tất toán hôm nay thì nhận bao nhiêu (earlyPayout, con số do server tính
+     * sẵn: gốc + lãi không kỳ hạn − lãi hằng tháng đã nhận).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -68,14 +75,23 @@ public class SavingsDetailActivity extends AppCompatActivity {
         Ui.addRow(getLayoutInflater(), rows, "Lãi dự kiến cuối kỳ", "+" + Format.money(book.interest()) + " VND")
                 .setTextColor(Ui.color(this, R.color.success));
         Ui.addRow(getLayoutInflater(), rows, "Hình thức nhận lãi", book.monthly ? "Hằng tháng" : "Cuối kỳ");
-        Ui.addRow(getLayoutInflater(), rows, "Khi đến hạn", book.renew ? "Tái tục gốc + lãi" : "Chuyển về tài khoản");
+        if (book.monthly) {
+            Ui.addRow(getLayoutInflater(), rows, "Lãi đã nhận", Format.money(book.interestPaid) + " VND (" + book.monthsPaid + "/" + book.months + " tháng)");
+        }
+        Ui.addRow(getLayoutInflater(), rows, "Khi đến hạn", book.renew ? (book.monthly ? "Tái tục gốc" : "Tái tục gốc + lãi") : "Chuyển về tài khoản");
+        if (book.renewals > 0) Ui.addRow(getLayoutInflater(), rows, "Đã tái tục", book.renewals + " lần");
 
-        ((TextView) findViewById(R.id.tvEarly)).setText("Tất toán trước hạn chỉ được hưởng lãi không kỳ hạn "
-                + "0,1%/năm. Nếu tất toán hôm nay, bạn nhận " + Format.money(book.earlyPayout()) + " VND.");
+        ((TextView) findViewById(R.id.tvEarly)).setText("Tất toán trước hạn chỉ được hưởng lãi không kỳ hạn 0,1%/năm"
+                + (book.interestPaid > 0 ? ", phần lãi hằng tháng đã nhận sẽ bị trừ lại" : "")
+                + ". Nếu tất toán hôm nay, bạn nhận " + Format.money(book.earlyPayout()) + " VND.");
 
         findViewById(R.id.btnClose).setOnClickListener(v -> confirmClose());
     }
 
+    /**
+     * Tất toán trước hạn: cảnh báo mất lãi, đồng ý thì nhập PIN rồi gọi server. Tiền về tài khoản thanh toán, cập
+     * nhật số dư rồi đóng màn.
+     */
     private void confirmClose() {
         long payout = book.earlyPayout();
         new MaterialAlertDialogBuilder(this)

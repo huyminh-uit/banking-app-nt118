@@ -1,12 +1,14 @@
 /** Hàm dùng chung của các API nhân viên. */
 const audit = require('./audit');
 
+/** Đọc ?page=&limit= của request, trả limit / offset cho câu SQL. Trang tính từ 1, mỗi trang tối đa 200 dòng. */
 function page(req, def = 20) {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || def, 1), 200);
     const offset = Math.max((parseInt(req.query.page, 10) || 1) - 1, 0) * limit;
     return { limit, offset };
 }
 
+/** Ép tham số trên đường dẫn về số nguyên, sai thì ra 0 (sẽ không khớp dòng nào). */
 function intParam(v) {
     return parseInt(v, 10) || 0;
 }
@@ -18,6 +20,7 @@ function dateOnly(d) {
     return new Date(d.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
+/** Hôm nay theo giờ Việt Nam. */
 function todayVN() {
     return dateOnly(new Date());
 }
@@ -27,16 +30,19 @@ function maskPhone(p) {
     return p && p.length >= 7 ? p.slice(0, 3) + '*'.repeat(p.length - 6) + p.slice(-3) : p;
 }
 
+/** huyminh@gmail.com → hu***@gmail.com. */
 function maskEmail(e) {
     if (!e || !e.includes('@')) return e;
     const [name, domain] = e.split('@');
     return name.slice(0, 2) + '***@' + domain;
 }
 
+/** Số CCCD: giữ 3 số đầu và 3 số cuối. */
 function maskId(id) {
     return id && id.length >= 8 ? id.slice(0, 3) + '*'.repeat(id.length - 6) + id.slice(-3) : id;
 }
 
+/** Địa chỉ: che số nhà / tên đường, chỉ giữ 2 phần cuối (quận, thành phố). */
 function maskAddress(a) {
     if (!a) return a;
     const parts = a.split(',');

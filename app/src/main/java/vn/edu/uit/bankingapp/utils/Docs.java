@@ -40,6 +40,7 @@ public final class Docs {
         return row;
     }
 
+    /** Chuyển 1 dòng giấy tờ sang trạng thái đã có: biểu tượng và dòng phụ đổi xanh, ẩn chữ "Tải lên". */
     public static void markDone(View row, String sub) {
         row.findViewById(R.id.iconBox).setBackgroundTintList(Ui.tint(row.getContext(), R.color.success_soft));
         ImageView iv = row.findViewById(R.id.ivIcon);

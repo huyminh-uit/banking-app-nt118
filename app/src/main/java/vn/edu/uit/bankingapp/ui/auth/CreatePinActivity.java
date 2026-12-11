@@ -45,6 +45,7 @@ public class CreatePinActivity extends AppCompatActivity {
         c.startActivity(new Intent(c, CreatePinActivity.class).putExtra(EXTRA_CHANGE, true));
     }
 
+    /** true = đang đổi PIN (có thêm bước nhập PIN hiện tại), false = tạo PIN lần đầu. */
     private boolean changeMode;
     private int step;
     private String currentPin = "";
@@ -53,6 +54,10 @@ public class CreatePinActivity extends AppCompatActivity {
     private CodePad pad;
     private TextView tvTitle, tvSub, tvHint;
 
+    /**
+     * Nhập đủ 6 số là tự xử lý, không có nút Xác nhận. Trễ 150ms để người dùng kịp thấy chấm thứ 6 hiện lên rồi
+     * mới chuyển bước.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -76,6 +81,7 @@ public class CreatePinActivity extends AppCompatActivity {
         showStep(changeMode ? STEP_CURRENT : STEP_NEW);
     }
 
+    /** Chuyển bước: xoá mã đang nhập, đổi tiêu đề và dòng nhắc theo bước. */
     private void showStep(int s) {
         step = s;
         pad.set("");
@@ -98,6 +104,13 @@ public class CreatePinActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Vừa nhập đủ 6 số, xử lý theo bước đang đứng:
+     * - PIN hiện tại: hỏi server (POST /me/pin/verify). Sai 3 lần server khoá giao dịch 30 phút.
+     * - PIN mới: chặn mã dễ đoán ngay trên máy.
+     * - Nhập lại: phải khớp lần 1. Tạo lần đầu thì trả PIN về màn Đăng ký, còn đổi PIN thì gọi API đổi. Server vẫn
+     * kiểm tra lại PIN cũ ở API đổi, nên nếu bị báo sai ở đây thì quay về bước đầu.
+     */
     private void onComplete(String code) {
         if (step == STEP_CURRENT) {
             // Kiểm tra mã hiện tại với backend (sai 3 lần sẽ bị khoá giao dịch 30 phút)
@@ -147,6 +160,7 @@ public class CreatePinActivity extends AppCompatActivity {
         }
     }
 
+    /** PIN bị khoá tạm: báo rồi đóng màn, không cho thử tiếp. */
     private void locked(String message) {
         new NoticeDialog(this, R.drawable.ic_lock, R.color.danger, R.color.danger_soft,
                 "Tạm khoá mã PIN", message)
@@ -170,6 +184,7 @@ public class CreatePinActivity extends AppCompatActivity {
         return null;
     }
 
+    /** Rung ô nhập, xoá mã và đổi dòng nhắc sang màu đỏ. */
     private void error(String msg) {
         pad.fail();
         tvHint.setText(msg);

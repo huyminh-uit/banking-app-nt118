@@ -46,7 +46,16 @@ import vn.edu.uit.bankingapp.utils.Categories;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 28 (lịch sử giao dịch) + màn 29 (bộ lọc). */
+/**
+ * Màn 28 (lịch sử giao dịch) + màn 29 (bảng bộ lọc).
+ * Cách lấy dữ liệu: server trả giao dịch theo trang 100 dòng, mới nhất trước (GET
+ * /transactions?limit=100&before=...). App giữ các trang đã tải trong `transactions` rồi LỌC TRÊN MÁY theo tháng /
+ * khoảng ngày / loại / danh mục / từ khoá. Lọc trên máy nên đổi bộ lọc không phải gọi server lại.
+ * Vì chỉ có những trang đã tải, khi người dùng lùi về tháng cũ hơn thì ensureLoaded() tự tải thêm trang cho tới
+ * khi phủ hết khoảng đang xem.
+ * 2 chế độ xem thời gian: mặc định xem theo tháng (2 mũi tên lùi / tới, monthOffset), hoặc theo khoảng chọn trong
+ * bộ lọc (filter.period).
+ */
 public class HistoryFragment extends Fragment implements BalanceWatcher.Listener {
 
     private static final int TYPE_ALL = 0, TYPE_IN = 1, TYPE_OUT = 2;
@@ -61,6 +70,7 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         Set<String> categories = new HashSet<>();
         String query = "";
 
+        /** Bản sao để chỉnh trong bảng bộ lọc. Bấm Áp dụng mới thay bộ lọc thật, đóng bảng thì bỏ. */
         Filter copy() {
             Filter f = new Filter();
             f.period = period;
@@ -72,6 +82,7 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
             return f;
         }
 
+        /** Đang có lọc gì không (để chọn câu báo khi danh sách trống). */
         boolean active() {
             return period != P_NONE || !categories.isEmpty() || !query.isEmpty();
         }
@@ -81,6 +92,7 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
 
     private final List<Transaction> transactions = new ArrayList<>();
     private boolean hasMore = false, loading = false, loadedOnce = false;
+    /** Mốc để xin trang kế tiếp: server trả về trong mỗi trang, gửi lại ở tham số before. */
     private Long nextBefore = null;
     private Filter filter = new Filter();
     private Calendar latest;          // hôm nay
@@ -90,8 +102,10 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
     private TextView tvEmpty, tvMonth, tvTotalIn, tvTotalOut;
     private ChipGroup chipGroup;
     private ImageButton btnFilter, btnSearch;
+    /** Đang tự đổi trạng thái 3 chip bằng code, bỏ qua sự kiện để không vẽ lại 2 lần. */
     private boolean syncingChips = false;
 
+    /** Chỉ nạp layout. */
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -99,6 +113,10 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         return inflater.inflate(R.layout.fragment_history, container, false);
     }
 
+    /**
+     * Gắn các nút. Fragment này dùng ở 2 nơi: làm tab trong MainActivity, và làm màn riêng trong SubScreenActivity
+     * (khi đó addBackIfStandalone thêm nút Back).
+     */
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
@@ -147,6 +165,7 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         reload();
     }
 
+    /** Thôi nghe biến động số dư khi rời màn. */
     @Override
     public void onPause() {
         super.onPause();
@@ -159,6 +178,10 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         if (isResumed()) reload();
     }
 
+    /**
+     * Tải lại từ trang đầu (100 giao dịch mới nhất) và bỏ các trang cũ đã tải. Cờ loading chặn 2 lần tải chồng
+     * nhau. Lỗi mạng mà trước đó đã có dữ liệu thì giữ nguyên danh sách cũ, không xoá trắng.
+     */
     private void reload() {
         if (loading) return;
         loading = true;
@@ -180,7 +203,10 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         });
     }
 
-    /** Đang xem tháng / khoảng thời gian cũ hơn dữ liệu đã tải thì tải thêm trang trước đó. */
+    /**
+     * Tải thêm trang cũ hơn nếu khoảng đang xem bắt đầu trước giao dịch cũ nhất đang có. Hàm tự gọi lại chính nó
+     * sau mỗi trang, dừng khi đã phủ tới đầu khoảng hoặc server báo hết dữ liệu (hasMore = false).
+     */
     private void ensureLoaded() {
         if (!hasMore || loading || transactions.isEmpty()) return;
         long oldest = transactions.get(transactions.size() - 1).millis();
@@ -219,16 +245,19 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
 
     // ================== Lọc & vẽ danh sách ==================
 
+    /** Ngày của giao dịch (0 giờ), bỏ phần giờ phút để so sánh theo ngày. */
     private Calendar dateOf(Transaction t) {
         return startOfDayCal(t.millis());
     }
 
+    /** Như startOfDay nhưng trả Calendar. */
     private Calendar startOfDayCal(long millis) {
         Calendar c = Calendar.getInstance();
         c.setTimeInMillis(startOfDay(millis));
         return c;
     }
 
+    /** Ngày 1 của tháng đang xem (tháng này lùi monthOffset tháng). */
     private Calendar selectedMonth() {
         Calendar m = (Calendar) latest.clone();
         m.set(Calendar.DAY_OF_MONTH, 1);
@@ -236,6 +265,10 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         return m;
     }
 
+    /**
+     * Ngày d có nằm trong khoảng đang xem không. "7 ngày gần nhất" tính cả hôm nay nên lùi 6 ngày, 30 ngày thì lùi
+     * 29.
+     */
     private boolean inPeriod(Calendar d) {
         switch (filter.period) {
             case P_7:
@@ -258,6 +291,7 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         }
     }
 
+    /** Thời điểm 0 giờ của ngày chứa millis, theo giờ của máy. */
     private long startOfDay(long millis) {
         Calendar c = Calendar.getInstance();
         c.setTimeInMillis(millis);
@@ -267,6 +301,10 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         return d.getTimeInMillis();
     }
 
+    /**
+     * Lọc theo danh mục và từ khoá. Tìm không phân biệt hoa thường và dấu (Ui.norm), tìm trong tên, nội dung và mã
+     * giao dịch.
+     */
     private boolean matchesOthers(Transaction t) {
         if (!filter.categories.isEmpty() && !filter.categories.contains(Categories.of(t))) return false;
         if (!filter.query.isEmpty() && !Ui.norm(t.title() + " " + t.note + " " + t.code)
@@ -274,6 +312,11 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         return true;
     }
 
+    /**
+     * Vẽ lại danh sách theo bộ lọc hiện tại, gom theo ngày ("HÔM NAY, 11/12", "HÔM QUA, 10/12", các ngày cũ hơn thì ghi thứ + ngày).
+     * Lưu ý thứ tự trong vòng lặp: tổng tiền vào / ra được cộng TRƯỚC khi lọc theo loại. Nhờ vậy bấm chip "Tiền
+     * vào" thì danh sách chỉ còn tiền vào nhưng 2 con số tổng của tháng vẫn đủ cả hai.
+     */
     private void render() {
         // Tiêu đề thẻ tháng
         Calendar m = selectedMonth();
@@ -331,10 +374,15 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         }
     }
 
+    /** Tô hồng nút đang được dùng (đang lọc / đang tìm). */
     private void tint(ImageButton b, boolean on) {
         ImageViewCompat.setImageTintList(b, ColorStateList.valueOf(color(on ? R.color.primary : R.color.text_primary)));
     }
 
+    /**
+     * Bấm mũi tên lùi / tới tháng. Đang lọc theo khoảng ngày thì lần bấm đầu chỉ thoát chế độ đó về xem theo
+     * tháng.
+     */
     private void changeMonth(int delta) {
         if (filter.period != P_NONE) {
             filter.period = P_NONE;   // đang lọc theo khoảng thời gian thì quay về xem theo tháng
@@ -346,6 +394,7 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         ensureLoaded();
     }
 
+    /** Đổ dữ liệu 1 giao dịch vào 1 dòng. */
     private void bindRow(View row, Transaction t) {
         ImageView ic = row.findViewById(R.id.ivIcon);
         ic.setImageResource(t.isIn() ? R.drawable.ic_arrow_in : R.drawable.ic_arrow_out);
@@ -362,6 +411,7 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
 
     // ================== Tìm kiếm ==================
 
+    /** Hộp thoại nhập từ khoá tìm giao dịch. */
     private void askQuery() {
         EditText input = new EditText(requireContext());
         input.setHint("Tên người, nội dung…");
@@ -388,6 +438,12 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
 
     // ================== Màn 29: bộ lọc ==================
 
+    /**
+     * Màn 29: bảng bộ lọc trượt từ dưới lên. Mọi thay đổi ghi vào bản nháp draft; Áp dụng thì draft thành bộ lọc
+     * thật, Đặt lại thì về mặc định, đóng bảng thì bỏ bản nháp.
+     * Chọn ngày ở "Từ ngày / Đến ngày" tự chuyển sang chế độ Tuỳ chọn, và tự kéo ngày còn lại để không bị từ >
+     * đến.
+     */
     private void showFilter() {
         Filter draft = filter.copy();
         if (draft.period == P_NONE) draft.period = P_MONTH;
@@ -488,6 +544,11 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         void picked(long millis);
     }
 
+    /**
+     * Mở lịch chọn ngày. MaterialDatePicker nhận và trả thời gian theo giờ UTC, còn app tính theo giờ máy (UTC+7).
+     * Nếu đưa thẳng mili giây thì ngày hiển thị có thể bị lệch 1 ngày, nên phải đổi "ngày/tháng/năm theo giờ máy"
+     * sang 0 giờ UTC trước khi đưa vào, và đổi ngược lại khi nhận kết quả.
+     */
     private void pickDate(String title, long current, OnDate callback) {
         // MaterialDatePicker làm việc theo giờ UTC
         Calendar local = Calendar.getInstance();
@@ -518,10 +579,12 @@ public class HistoryFragment extends Fragment implements BalanceWatcher.Listener
         syncingChips = false;
     }
 
+    /** Viết tắt cho ContextCompat.getColor. */
     private int color(int resId) {
         return ContextCompat.getColor(requireContext(), resId);
     }
 
+    /** Đổi dp sang pixel. */
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density);
     }

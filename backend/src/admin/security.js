@@ -17,6 +17,10 @@ const LOCK_MINUTES = 15;
 // ---------- Base32 (khoá TOTP theo chuẩn của các app Authenticator) ----------
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
+/**
+ * Mã hoá Base32: nối các byte thành dãy bit rồi cứ 5 bit đổi thành 1 ký tự trong bảng A–Z, 2–7. Các app Authenticator
+ * yêu cầu khoá bí mật ở dạng này (không có sẵn trong Node nên tự viết).
+ */
 function base32Encode(buf) {
     let bits = '', out = '';
     for (const b of buf) bits += b.toString(2).padStart(8, '0');
@@ -24,6 +28,7 @@ function base32Encode(buf) {
     return out;
 }
 
+/** Ngược lại: mỗi ký tự thành 5 bit, gom đủ 8 bit thì thành 1 byte. */
 function base32Decode(s) {
     let bits = '';
     for (const ch of s.replace(/=+$/, '').toUpperCase()) {
@@ -50,6 +55,10 @@ function totpAt(secret, step) {
     return String(n % 1000000).padStart(6, '0');
 }
 
+/**
+ * TOTP chia thời gian thành các "nhịp" 30 giây tính từ 1/1/1970; mã 6 số chỉ phụ thuộc khoá bí mật và số thứ tự của
+ * nhịp. Hàm trả số thứ tự nhịp hiện tại.
+ */
 function currentStep(now = Date.now()) {
     return Math.floor(now / 30000);
 }
@@ -68,6 +77,7 @@ function verifyTotp(secret, code, lastStep = 0) {
     return 0;
 }
 
+/** Đường dẫn otpauth:// chứa khoá bí mật. Web đổi nó thành mã QR để nhân viên quét bằng app Authenticator. */
 function otpauthUrl(username, secret) {
     const label = encodeURIComponent(`Banking App Admin:${username}`);
     return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent('Banking App Admin')}&algorithm=SHA1&digits=6&period=30`;
@@ -76,6 +86,12 @@ function otpauthUrl(username, secret) {
 // ---------- Mã hoá khoá TOTP khi lưu vào CSDL ----------
 const KEY = crypto.createHash('sha256').update('staff-totp:' + config.jwtSecret).digest();
 
+/**
+ * Mã hoá khoá TOTP trước khi lưu CSDL bằng AES-256-GCM, kết quả gồm 3 phần nối bằng dấu chấm: iv . tag . dữ liệu.
+ * Khác với mật khẩu (chỉ cần băm 1 chiều), khoá TOTP phải giải mã lại được để tính mã mỗi lần đăng nhập, nên phải mã
+ * hoá 2 chiều. Khoá mã hoá (KEY) suy ra từ JWT_SECRET trong .env: lộ riêng CSDL thì vẫn không đọc được khoá TOTP;
+ * ngược lại nếu đổi JWT_SECRET thì mọi nhân viên phải thiết lập lại 2FA.
+ */
 function seal(text) {
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', KEY, iv);
@@ -83,6 +99,9 @@ function seal(text) {
     return [iv, cipher.getAuthTag(), enc].map((b) => b.toString('base64url')).join('.');
 }
 
+/**
+ * Giải mã chuỗi do seal() tạo ra. GCM kiểm tra luôn tính toàn vẹn: dữ liệu bị sửa thì ném lỗi chứ không trả ra rác.
+ */
 function open(sealed) {
     const [iv, tag, enc] = String(sealed).split('.').map((s) => Buffer.from(s, 'base64url'));
     const d = crypto.createDecipheriv('aes-256-gcm', KEY, iv);
@@ -125,6 +144,7 @@ function tempPassword() {
     return chars.join('');
 }
 
+/** Mật khẩu nhân viên đã quá 90 ngày chưa đổi. */
 function passwordExpired(staff) {
     if (!staff.password_changed_at) return false;
     return Date.now() - new Date(staff.password_changed_at).getTime() > PASSWORD_DAYS * 86400000;

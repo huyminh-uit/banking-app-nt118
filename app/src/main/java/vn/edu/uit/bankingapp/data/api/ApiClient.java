@@ -24,7 +24,12 @@ import vn.edu.uit.bankingapp.BuildConfig;
 import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.ui.auth.LoginActivity;
 
-/** Tạo Retrofit dùng chung cho cả app. */
+/**
+ * Nơi duy nhất tạo kết nối tới backend. Mọi màn hình gọi API đều đi qua Api.get() → ApiClient.api().
+ * Ở đây lo 3 việc mà các màn không phải tự làm: gắn access token vào từng request, tự xin token mới khi token cũ
+ * hết hạn (15 phút), và đưa người dùng về màn Đăng nhập khi phiên không cứu được nữa.
+ * Địa chỉ server lấy từ BuildConfig.API_BASE_URL, khai báo trong gradle.properties.
+ */
 public final class ApiClient {
 
     private static ApiService service;
@@ -33,6 +38,7 @@ public final class ApiClient {
 
     private ApiClient() {}
 
+    /** Gọi đúng 1 lần lúc app khởi động (BankingApp.onCreate), trước khi có bất kỳ màn nào gọi API. */
     public static void init(Context context) {
         app = context.getApplicationContext();
         TokenStore.init(app);
@@ -71,10 +77,14 @@ public final class ApiClient {
                 .create(ApiService.class);
     }
 
+    /**
+     * Danh sách API đã khai báo trong ApiService. Các màn không gọi thẳng hàm này mà gọi Api.get() cho ngắn.
+     */
     public static ApiService api() {
         return service;
     }
 
+    /** Dùng lại cho Api.parse() khi đọc JSON lỗi mà server trả về. */
     static Gson gson() {
         return gson;
     }
@@ -88,7 +98,11 @@ public final class ApiClient {
         return Character.toUpperCase(maker.charAt(0)) + maker.substring(1) + " " + model;
     }
 
-    /** Phiên đăng nhập không còn dùng được: xoá token và đưa về màn Đăng nhập. */
+    /**
+     * Phiên đăng nhập không còn dùng được (refresh token hết hạn, hoặc tài khoản bị đăng xuất từ thiết bị khác):
+     * xoá token, xoá dữ liệu tài khoản đang giữ trên máy rồi mở màn Đăng nhập và đóng hết các màn cũ.
+     * Hàm này bị gọi từ luồng nền của OkHttp nên phải đẩy việc mở màn hình về luồng giao diện.
+     */
     static void sessionExpired() {
         TokenStore.clear();
         AccountStore.clear();
@@ -100,7 +114,18 @@ public final class ApiClient {
         });
     }
 
+    /**
+     * OkHttp gọi lớp này mỗi khi server trả 401. Việc cần làm: đổi refresh token lấy cặp token mới rồi gửi lại
+     * đúng request vừa hỏng, người dùng không hề biết.
+     * Trả về null nghĩa là "chịu, không thử lại nữa", khi đó màn hình nhận lỗi 401 như bình thường.
+     */
     private static class TokenRefresher implements Authenticator {
+        /**
+         * Để synchronized vì lúc mở app có thể 3–4 request cùng dính 401 một lúc (trang chủ, thông báo, thẻ...).
+         * Nếu cả mấy request cùng đi đổi token thì request đổi sau sẽ dùng refresh token đã bị thu hồi (server
+         * xoay vòng refresh token mỗi lần dùng) và người dùng bị đá ra ngoài oan. Cho xếp hàng: request đầu đổi
+         * token, các request sau thấy token đã mới thì dùng luôn.
+         */
         @Override
         public synchronized Request authenticate(Route route, Response response) throws IOException {
             String path = response.request().url().encodedPath();
@@ -109,6 +134,7 @@ public final class ApiClient {
                     || path.contains("/auth/logout")) {
                 return null;
             }
+            // Request này đã được gửi lại 1 lần mà vẫn 401 thì dừng, tránh lặp vô hạn
             if (response.priorResponse() != null) return null;   // đã thử lại 1 lần rồi
 
             String sent = response.request().header("Authorization");
@@ -118,6 +144,7 @@ public final class ApiClient {
                 return response.request().newBuilder().header("Authorization", "Bearer " + current).build();
             }
 
+            // Tới đây thì token trên máy đúng là token vừa bị từ chối: phải đi đổi
             String refresh = TokenStore.refresh();
             if (refresh == null) {
                 if (sent != null) sessionExpired();
@@ -133,6 +160,7 @@ public final class ApiClient {
                 sessionExpired();
                 return null;
             }
+            // Server trả cả refresh token mới (cái cũ không dùng lại được), phải lưu cả hai
             TokenStore.save(r.body().accessToken, r.body().refreshToken);
             return response.request().newBuilder()
                     .header("Authorization", "Bearer " + r.body().accessToken).build();

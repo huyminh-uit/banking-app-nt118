@@ -1,15 +1,37 @@
+/**
+ * Sổ cái: NƠI DUY NHẤT được phép thay đổi số dư tài khoản. Mọi chức năng đụng tới tiền (chuyển khoản, hoá đơn, tiết
+ * kiệm, vay, ví, hoàn tiền...) đều phải đi qua post(), không tự UPDATE accounts.
+ * Nguyên tắc: số dư không bao giờ đổi mà thiếu 1 dòng trong bảng transactions giải thích vì sao. Mỗi dòng ghi cả số
+ * dư sau giao dịch (balance_after), nên cộng dồn các dòng của 1 tài khoản luôn phải ra đúng số dư hiện tại; bộ kiểm
+ * thử có kiểm tra điều này.
+ * Cách dùng chuẩn, luôn nằm trong db.tx():
+ *   const acc = await ledger.lock(c, accountId);   // khoá dòng tài khoản
+ *   ... kiểm tra hạn mức, điều kiện ...
+ *   const t = await ledger.post(c, acc, { direction: 'out', amount, type: 'bill', ... });
+ */
 const { txCode } = require('../utils/format');
 const { bad } = require('../utils/errors');
 
-/** Khoá dòng tài khoản để cập nhật số dư (tránh 2 giao dịch cùng lúc làm sai số dư). */
+/**
+ * Khoá dòng tài khoản bằng SELECT ... FOR UPDATE và trả về dòng đó. Transaction khác muốn đụng vào tài khoản này phải
+ * đợi tới khi mình COMMIT / ROLLBACK.
+ * Không khoá thì 2 lệnh chuyển gần như cùng lúc sẽ cùng đọc số dư 100k, cùng thấy "đủ tiền" và cùng trừ 80k → tài
+ * khoản bị âm.
+ * Giao dịch đụng 2 tài khoản thì phải khoá theo thứ tự id tăng dần (xem routes/transfers.js), không thì 2 người
+ * chuyển chéo cho nhau có thể khoá chết lẫn nhau.
+ */
 async function lock(client, accountId) {
     const r = await client.query('SELECT * FROM accounts WHERE id = $1 FOR UPDATE', [accountId]);
     return r.rows[0];
 }
 
 /**
- * Ghi 1 dòng sổ cái và cập nhật số dư. Tài khoản phải được lock() trước trong cùng transaction.
- * Trả về dòng giao dịch vừa tạo.
+ * Ghi 1 dòng sổ cái và cập nhật số dư. account phải là dòng vừa lấy từ lock() trong cùng transaction.
+ * Kiểm tra đủ tiền nằm ngay ở đây, nên không chức năng nào làm âm tài khoản được dù quên tự kiểm tra. Số dư mới lấy
+ * từ chính câu UPDATE ... RETURNING và gán lại vào account, nên gọi post() nhiều lần liên tiếp trên cùng 1 account
+ * vẫn đúng.
+ * e gồm: direction (in / out), amount, type (transfer, bill, topup, savings, loan, wallet...), channel, thông tin đối
+ * ứng, note, category, idempotencyKey. Trả về dòng giao dịch vừa tạo.
  */
 async function post(client, account, e) {
     const delta = e.direction === 'in' ? e.amount : -e.amount;
@@ -54,13 +76,9 @@ function toJson(t) {
     };
 }
 
-/** Tổng tiền đã chuyển đi trong ngày (tính hạn mức). */
-async function usedToday(client, accountId, since) {
-    const r = await client.query(
-        `SELECT COALESCE(SUM(amount), 0) AS used FROM transactions
-         WHERE account_id = $1 AND direction = 'out' AND type = 'transfer' AND created_at >= $2`,
-        [accountId, since]);
-    return r.rows[0].used;
+/** Tổng tiền đã dùng trong ngày (tính hạn mức) — xem services/limits.js. */
+function usedToday(client, accountId, since) {
+    return require('./limits').usedToday(client, accountId, since);
 }
 
 module.exports = { lock, post, toJson, usedToday };

@@ -36,10 +36,14 @@ public class CasesActivity extends AppCompatActivity {
     private static final String[] LABELS = {"Chuyển nhầm người nhận", "Người nhận chưa nhận được tiền", "Bị trừ tiền 2 lần",
             "Giao dịch không do tôi thực hiện", "Vấn đề khác"};
 
+    /** Mở danh sách các yêu cầu tra soát của tôi. */
     public static void open(Context c) {
         c.startActivity(new Intent(c, CasesActivity.class));
     }
 
+    /**
+     * Mở chi tiết 1 yêu cầu theo mã phiếu. Cùng 1 Activity, có mã thì hiện chi tiết, không có thì hiện danh sách.
+     */
     public static void openCase(Context c, String code) {
         c.startActivity(new Intent(c, CasesActivity.class).putExtra(EXTRA_CODE, code));
     }
@@ -53,6 +57,11 @@ public class CasesActivity extends AppCompatActivity {
                 .show();
     }
 
+    /**
+     * Bước 2 của gửi yêu cầu: sau khi chọn loại vấn đề thì nhập mô tả (ít nhất 10 ký tự) và gửi lên server. Mỗi
+     * giao dịch chỉ có 1 yêu cầu đang mở; gửi trùng thì server trả CASE_EXISTS và app dẫn sang danh sách yêu cầu.
+     * Hàm static nhận Activity vì được gọi từ màn Chi tiết giao dịch chứ không phải từ chính màn này.
+     */
     private static void describe(Activity a, Transaction t, int which) {
         View view = a.getLayoutInflater().inflate(R.layout.dialog_input, null);
         TextInputEditText edt = view.findViewById(R.id.edt);
@@ -88,6 +97,7 @@ public class CasesActivity extends AppCompatActivity {
 
     private String code;
 
+    /** Đổi tiêu đề và câu hướng dẫn theo chế độ danh sách / chi tiết. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -102,6 +112,7 @@ public class CasesActivity extends AppCompatActivity {
                 : "Ngân hàng phản hồi trong thời hạn xử lý ghi bên dưới. Kết quả cũng được gửi qua mục Thông báo.");
     }
 
+    /** Tải lại mỗi lần màn hiện lên (nhân viên có thể vừa phản hồi). */
     @Override
     protected void onResume() {
         super.onResume();
@@ -109,12 +120,14 @@ public class CasesActivity extends AppCompatActivity {
         else loadCase();
     }
 
+    /** Màu theo trạng thái: đã giải quyết xanh, từ chối đỏ, đang xử lý cam. */
     private int statusColor(String status) {
         if ("resolved".equals(status)) return R.color.success;
         if ("rejected".equals(status)) return R.color.danger;
         return R.color.warning;
     }
 
+    /** Tải và vẽ danh sách yêu cầu, bấm 1 dòng mở chi tiết. */
     private void loadList() {
         Api.call(this, Api.get().cases(), r -> {
             LinearLayout rows = findViewById(R.id.rows);
@@ -146,6 +159,7 @@ public class CasesActivity extends AppCompatActivity {
         }, Api.toast(this));
     }
 
+    /** Tải chi tiết 1 yêu cầu, lỗi (mã không tồn tại) thì đóng màn. */
     private void loadCase() {
         Api.call(this, Api.get().caseDetail(code), this::showCase, e -> {
             Toast.makeText(this, e.message, Toast.LENGTH_LONG).show();
@@ -153,6 +167,10 @@ public class CasesActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Chi tiết yêu cầu: thông tin chung, số tiền đã hoàn (nếu có) và dòng trao đổi qua lại giữa khách với ngân
+     * hàng. Yêu cầu còn mở thì hiện nút gửi bổ sung thông tin.
+     */
     private void showCase(Dto.Case c) {
         LinearLayout rows = findViewById(R.id.rows);
         rows.removeAllViews();

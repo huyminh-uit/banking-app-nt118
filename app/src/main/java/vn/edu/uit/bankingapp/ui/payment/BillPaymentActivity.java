@@ -37,9 +37,16 @@ import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.ui.ResultActivity;
 import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.PaySource;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 33 → 34: thanh toán hoá đơn. Tra hoá đơn theo mã khách hàng qua API rồi thanh toán bằng PIN. */
+/**
+ * Màn 33 → 34: thanh toán hoá đơn điện, nước, internet, TV.
+ * Luồng: chọn dịch vụ → nhập mã khách hàng → app tra hoá đơn chưa trả trên server (GET /payments/bills/lookup) →
+ * chọn nguồn tiền (tài khoản hoặc thẻ tín dụng) → xác nhận → nhập PIN → POST thanh toán → màn kết quả.
+ * Hoá đơn là dữ liệu do server sinh ra (mỗi tháng job trên server phát hành hoá đơn mới cho các mã khách hàng),
+ * app không tự nghĩ ra số tiền.
+ */
 public class BillPaymentActivity extends AppCompatActivity {
 
     /** Một loại dịch vụ hoá đơn. */
@@ -48,6 +55,7 @@ public class BillPaymentActivity extends AppCompatActivity {
         final int icon, color, soft;
         final String[] providers;
 
+        /** code là mã dịch vụ gửi lên server (electric / water / internet / tv). */
         Service(String label, String code, int icon, int color, int soft, String[] providers) {
             this.label = label;
             this.code = code;
@@ -75,6 +83,7 @@ public class BillPaymentActivity extends AppCompatActivity {
     private Call<Dto.Bill> lookupCall;
     private int current = 0;
     private Dto.Bill bill;          // hoá đơn đang hiện
+    /** Đang tự điền mã khách hàng bằng code, TextWatcher bỏ qua để không tra cứu thừa. */
     private boolean settingCode = false;
 
     private MaterialAutoCompleteTextView edtProvider;
@@ -85,6 +94,10 @@ public class BillPaymentActivity extends AppCompatActivity {
     private TextView tvStatus, tvBillTotal;
     private MaterialButton btnPay;
 
+    /**
+     * Tự xử lý insets thay vì dùng Ui.applyInsets vì màn này có ô nhập ở giữa: khi bàn phím bật lên thì thanh nút
+     * Thanh toán phải được đẩy lên trên bàn phím (lấy max giữa thanh điều hướng và bàn phím).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -147,10 +160,16 @@ public class BillPaymentActivity extends AppCompatActivity {
         selectService(0);
     }
 
+    /** Mã khách hàng đang nhập, viết hoa để "pe0123" và "PE0123" là một. */
     private String code() {
         return edtCode.getText() == null ? "" : edtCode.getText().toString().trim().toUpperCase(Ui.VI);
     }
 
+    /**
+     * Chọn 1 trong 4 dịch vụ: tô đậm ô, nạp danh sách nhà cung cấp, xoá mã cũ. Sau đó hỏi server xem tài khoản này
+     * có hoá đơn nào đứng tên mình ở dịch vụ đó không để điền sẵn mã.
+     * Kết quả về chậm mà người dùng đã bấm dịch vụ khác, hoặc đã tự gõ mã, thì bỏ qua.
+     */
     private void selectService(int index) {
         current = index;
         for (int i = 0; i < cards.size(); i++) styleCard(cards.get(i), i == index);
@@ -170,12 +189,14 @@ public class BillPaymentActivity extends AppCompatActivity {
         }, e -> { });
     }
 
+    /** Gán mã khách hàng mà không kích hoạt tra cứu. */
     private void setCode(String value) {
         settingCode = true;
         edtCode.setText(value);
         settingCode = false;
     }
 
+    /** Ô dịch vụ đang chọn: viền hồng đậm, nền hồng nhạt. */
     private void styleCard(MaterialCardView card, boolean selected) {
         card.setStrokeColor(color(selected ? R.color.primary : R.color.border));
         card.setStrokeWidth(dp(selected ? 2 : 1));
@@ -184,7 +205,10 @@ public class BillPaymentActivity extends AppCompatActivity {
         label.setTextColor(color(selected ? R.color.primary_dark : R.color.text_secondary));
     }
 
-    /** Tra hoá đơn mới nhất của mã khách hàng (đợi ngừng gõ 0,5 giây). */
+    /**
+     * Tra hoá đơn mới nhất theo mã khách hàng. Cùng kiểu với tra tên người nhận ở màn Chuyển tiền: đợi ngừng gõ
+     * 0,5 giây mới hỏi server, và bỏ kết quả nếu trong lúc chờ người dùng đã đổi mã hoặc đổi dịch vụ.
+     */
     private void lookup() {
         if (pendingLookup != null) handler.removeCallbacks(pendingLookup);
         if (lookupCall != null) lookupCall.cancel();
@@ -225,6 +249,7 @@ public class BillPaymentActivity extends AppCompatActivity {
         addRow("Kỳ hoá đơn", b.period);
         addRow(b.usageLabel, b.usage);
         addRow("Hạn thanh toán", dateVi(b.dueDate));
+        showAutopay(b);
         tvBillTotal.setText(Format.money(b.amount) + " VND");
 
         tvStatus.setText(b.paid ? "Đã thanh toán" : "Chưa thanh toán");
@@ -242,6 +267,7 @@ public class BillPaymentActivity extends AppCompatActivity {
         return iso.substring(8, 10) + "/" + iso.substring(5, 7) + "/" + iso.substring(0, 4);
     }
 
+    /** Thêm 1 dòng vào khung thông tin hoá đơn. */
     private void addRow(String label, String value) {
         View row = getLayoutInflater().inflate(R.layout.item_detail_row, billRows, false);
         ((TextView) row.findViewById(R.id.tvLabel)).setText(label);
@@ -249,29 +275,39 @@ public class BillPaymentActivity extends AppCompatActivity {
         billRows.addView(row);
     }
 
+    /**
+     * Bấm Thanh toán: chọn nguồn tiền trước (PaySource), rồi hiện hộp xác nhận đầy đủ thông tin, đồng ý mới hỏi
+     * PIN.
+     */
     private void confirmPay() {
         Dto.Bill b = bill;
         if (b == null || b.paid) return;
-        new MaterialAlertDialogBuilder(this)
+        PaySource.choose(this, b.amount, (cardId, source) -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Xác nhận thanh toán")
                 .setMessage(b.serviceName + " " + b.period.toLowerCase(Ui.VI)
                         + "\nNhà cung cấp: " + b.provider
                         + "\nMã khách hàng: " + b.customerCode
                         + "\nSố tiền: " + Format.money(b.amount) + " VND"
-                        + "\nTừ tài khoản: " + AccountStore.accountDisplay())
+                        + "\nNguồn tiền: " + source)
                 .setNegativeButton("Huỷ", null)
-                .setPositiveButton("Thanh toán", (d, w) -> askPin(b))
-                .show();
+                .setPositiveButton("Thanh toán", (d, w) -> askPin(b, cardId))
+                .show());
     }
 
-    private void askPin(Dto.Bill b) {
+    /**
+     * Nhập đúng PIN thì gọi API thanh toán. cardId = null là trả từ tài khoản thanh toán, khác null là ghi nợ vào
+     * thẻ tín dụng.
+     * Trả bằng tài khoản thì server trả transaction + số dư mới. Trả bằng thẻ thì transaction = null (không có
+     * dòng nào trong sổ tài khoản) và có cardTransaction, nên chỉ cập nhật số dư khi có transaction.
+     */
+    private void askPin(Dto.Bill b, Long cardId) {
         PinSheet.show(this, "Thanh toán " + Format.money(b.amount) + " VND cho " + b.provider, new PinSheet.Listener() {
             @Override
             public void onSuccess(String pinToken) {
                 btnPay.setEnabled(false);
                 btnPay.setText("Đang thanh toán…");
-                Api.call(BillPaymentActivity.this, Api.get().payBill(b.id, new Dto.PinTokenReq(pinToken)), r -> {
-                    AccountStore.setBalance(r.balance);
+                Api.call(BillPaymentActivity.this, Api.get().payBill(b.id, new Dto.PinTokenReq(pinToken, cardId)), r -> {
+                    if (r.transaction != null) AccountStore.setBalance(r.balance);
                     showBill(r.bill, null);
                     showSuccess(r);
                 }, e -> {
@@ -291,27 +327,68 @@ public class BillPaymentActivity extends AppCompatActivity {
         });
     }
 
-    /** Màn 34: thanh toán thành công. */
+    /**
+     * Màn 34: thanh toán thành công. 2 nguồn tiền hiện khác nhau: trả bằng tài khoản thì hiện số dư còn lại, trả
+     * bằng thẻ thì hiện hạn mức thẻ còn lại.
+     * autoPayKey để màn kết quả hiện công tắc "Tự động thanh toán kỳ sau" cho đúng dịch vụ + mã khách hàng này.
+     */
     private void showSuccess(Dto.BillPayRes r) {
         Dto.Bill b = r.bill;
+        boolean byCard = r.transaction == null && r.cardTransaction != null;
+        String txCode = byCard ? r.cardTransaction.code : r.transaction.code;
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.title = "Thanh toán thành công";
         s.amount = b.amount;
-        s.desc = r.transaction.fullTime();
+        s.desc = byCard ? Format.dateTime(r.cardTransaction.createdAt) : r.transaction.fullTime();
         s.row("Nhà cung cấp", b.provider)
                 .row("Mã khách hàng", b.customerCode)
                 .row("Kỳ hoá đơn", b.period)
-                .row("Dịch vụ", b.serviceName)
-                .row("Số dư còn lại", Format.money(r.balance) + " VND")
-                .row("Mã giao dịch", r.transaction.code);
-        s.autoPayKey = "autopay_" + b.service;
+                .row("Dịch vụ", b.serviceName);
+        if (byCard) {
+            s.row("Nguồn tiền", "Thẻ tín dụng •" + r.cardTransaction.last4)
+                    .row("Hạn mức thẻ còn lại", Format.money(r.cardTransaction.creditAvailable) + " VND");
+        } else {
+            s.row("Số dư còn lại", Format.money(r.balance) + " VND");
+        }
+        s.row("Mã giao dịch", txCode);
+        // Tự động thanh toán kỳ sau: máy chủ tự trích từ tài khoản khi có hoá đơn mới của mã khách hàng này
+        s.autoPayKey = b.service + "|" + b.customerCode;
         s.shareText = "Đã thanh toán " + b.serviceName.toLowerCase(Ui.VI) + " " + Format.money(b.amount)
-                + " VND cho " + b.provider + " (mã KH " + b.customerCode + "). Mã giao dịch: " + r.transaction.code;
+                + " VND cho " + b.provider + " (mã KH " + b.customerCode + "). Mã giao dịch: " + txCode;
         s.secondaryText = "Thanh toán hoá đơn khác";
         s.secondaryAction = ResultActivity.ACTION_BACK;
         ResultActivity.open(this, s);
     }
 
+    /** Hoá đơn của mã khách hàng đang bật tự động thanh toán: hiện thêm 1 dòng, chạm vào để tắt. */
+    private void showAutopay(Dto.Bill b) {
+        Api.call(this, Api.get().autopay(), list -> {
+            if (bill != b || list == null) return;
+            for (Dto.Autopay a : list) {
+                if (!a.enabled || !a.service.equals(b.service) || !a.customerCode.equalsIgnoreCase(b.customerCode)) continue;
+                View row = getLayoutInflater().inflate(R.layout.item_detail_row, billRows, false);
+                ((TextView) row.findViewById(R.id.tvLabel)).setText("Tự động thanh toán");
+                TextView value = row.findViewById(R.id.tvValue);
+                value.setText("Đang bật · chạm để tắt");
+                value.setTextColor(color(R.color.success));
+                row.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
+                        .setTitle("Tắt tự động thanh toán?")
+                        .setMessage("Hệ thống sẽ không tự trích tiền cho hoá đơn " + b.serviceName.toLowerCase(Ui.VI)
+                                + " mã " + b.customerCode + " nữa. Bạn cần tự thanh toán khi có hoá đơn mới.")
+                        .setNegativeButton("Giữ nguyên", null)
+                        .setPositiveButton("Tắt", (d, w) -> Api.call(this,
+                                Api.get().setAutopay(new Dto.AutopayReq(b.service, b.customerCode, false)), ok -> {
+                                    Toast.makeText(this, "Đã tắt tự động thanh toán", Toast.LENGTH_SHORT).show();
+                                    billRows.removeView(row);
+                                }, Api.toast(this)))
+                        .show());
+                billRows.addView(row);
+                return;
+            }
+        }, e -> { });
+    }
+
+    /** Huỷ tra cứu đang hẹn và request đang bay. */
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
@@ -319,10 +396,12 @@ public class BillPaymentActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
+    /** Viết tắt cho ContextCompat.getColor. */
     private int color(int res) {
         return ContextCompat.getColor(this, res);
     }
 
+    /** Đổi dp sang pixel. */
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }

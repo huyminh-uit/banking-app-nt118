@@ -22,6 +22,10 @@ const RULES = {
 const STATE_KEY = 'alerts.last_tx';
 const FACE_THRESHOLD = 10000000;
 
+/**
+ * Tạo 1 cảnh báo cho giao dịch t. Mỗi cặp (quy tắc, giao dịch) chỉ có 1 cảnh báo nhờ ON CONFLICT DO NOTHING, nên quét
+ * lại giao dịch cũ cũng không sinh trùng.
+ */
 async function raise(rule, severity, t, detail) {
     await db.query(`INSERT INTO alerts (rule, severity, user_id, tx_id, detail) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (rule, tx_id) DO NOTHING`,
         [rule, severity, t.user_id, t.id, detail.slice(0, 500)]);
@@ -34,6 +38,14 @@ async function recent(rule, userId, hours) {
     return r.rows.length > 0;
 }
 
+/**
+ * Chạy 4 quy tắc trên 1 giao dịch chuyển khoản. p là các ngưỡng lấy từ tham số hệ thống.
+ * Tiền đi: (1) 1 lệnh giá trị lớn; (2) chuyển dồn dập: nhiều lệnh trong vài phút; (3) chia nhỏ: nhiều lệnh 9–10 triệu
+ * trong 24 giờ, tức sát ngay dưới ngưỡng phải quét khuôn mặt.
+ * Tiền về: (4) tài khoản mới mở nhận tổng tiền lớn trong 24 giờ.
+ * Quy tắc 2, 3, 4 có thêm điều kiện !recent(...) để mỗi khách chỉ bị báo 1 lần trong 1 khoảng thời gian, không thì 10
+ * lệnh liên tiếp sinh 6 cảnh báo giống nhau.
+ */
 async function evaluate(t, p) {
     if (t.direction === 'out' && t.type === 'transfer') {
         if (t.amount >= p.large) {
@@ -98,6 +110,7 @@ async function scan() {
     }
 }
 
+/** Cảnh báo trả cho web. */
 function alertJson(a) {
     return {
         id: a.id, rule: a.rule, ruleName: RULES[a.rule] || a.rule, severity: a.severity, userId: a.user_id, fullName: a.full_name,
@@ -109,6 +122,8 @@ function alertJson(a) {
 const router = express.Router();
 router.use('/alerts', can('alerts.view'));
 
+// GET /admin/alerts?status= — danh sách cảnh báo, mức cao xếp trước. canHandle cho web biết người đang xem có được xử
+// lý không (chỉ bộ phận tuân thủ)
 router.get('/alerts', wrap(async (req, res) => {
     const status = ['open', 'cleared', 'confirmed'].includes(req.query.status) ? req.query.status : 'open';
     const r = await db.query(`SELECT al.*, u.full_name, u.status AS customer_status, a.account_no, t.code AS tx_code, t.amount AS tx_amount, s.full_name AS handler

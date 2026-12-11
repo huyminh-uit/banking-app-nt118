@@ -91,20 +91,37 @@ const BILLS = [
     ['nhi', 'tv', 'SCTV', 'SC77120456', 'Tháng 11/2026', 'Gói cước', 'Gói Nâng cao', '2026-11-30', 145000, false]
 ];
 
+/** '2026-10-03 19:22' (giờ Việt Nam) → Date. */
 function at(s) {
     return new Date(s.replace(' ', 'T') + ':00+07:00');
 }
 
+/**
+ * Mã giao dịch cho dữ liệu mẫu, cùng dạng với mã thật (tiền tố + năm + ngày trong năm + 6 số) nhưng phần 6 số tính từ
+ * số thứ tự thay vì ngẫu nhiên, để seed lần nào cũng ra đúng những mã đó.
+ */
 function code(prefix, when, i) {
     const start = new Date(when.getFullYear(), 0, 0);
     const doy = String(Math.floor((when - start) / 86400000)).padStart(3, '0');
     return `${prefix}${String(when.getFullYear()).slice(2)}${doy}${String(100000 + i * 7919 % 900000).slice(0, 6)}`;
 }
 
+/**
+ * Lùi thời gian của giao dịch vừa ghi về đúng ngày giờ trong kịch bản. ledger.post luôn ghi "bây giờ", mà dữ liệu mẫu
+ * cần trải ra mấy tháng để màn Lịch sử và Thống kê có cái để xem.
+ */
 async function stamp(c, tx, when) {
     await c.query('UPDATE transactions SET created_at = $1 WHERE id = $2', [when, tx.id]);
 }
 
+/**
+ * Nạp dữ liệu mẫu trong 1 transaction (lỗi giữa chừng thì không để lại dữ liệu nửa vời): ngân hàng, tài khoản ở ngân
+ * hàng khác để thử chuyển liên ngân hàng, 3 tài khoản của nhóm (đã eKYC sẵn), lịch sử giao dịch, sổ tiết kiệm, hoá
+ * đơn.
+ * Mọi giao dịch mẫu đều ghi qua ledger.post như giao dịch thật, nên số dư cuối cùng luôn khớp sổ cái chứ không phải
+ * con số gõ tay.
+ * CSDL đã có người dùng thì dừng, trừ khi chạy kèm --reset (xoá sạch rồi nạp lại).
+ */
 async function run() {
     const reset = process.argv.includes('--reset');
     const c = await pool.connect();

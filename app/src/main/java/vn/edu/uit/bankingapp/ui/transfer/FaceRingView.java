@@ -21,6 +21,7 @@ public class FaceRingView extends View {
     private final RectF rect = new RectF();
     private float progress = 0f;
 
+    /** 2 bút vẽ: vòng nền xám 4dp và cung tiến độ xanh 6dp đầu tròn. */
     public FaceRingView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
         float d = getResources().getDisplayMetrics().density;
@@ -41,6 +42,7 @@ public class FaceRingView extends View {
         invalidate();
     }
 
+    /** Vẽ vòng oval nền rồi cung xanh chạy từ đỉnh theo chiều kim đồng hồ, dài theo progress (0 → 1). */
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);

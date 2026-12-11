@@ -18,26 +18,33 @@ import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.Cards;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.utils.Chips;
-import vn.edu.uit.bankingapp.utils.Docs;
-import vn.edu.uit.bankingapp.utils.Files;
+import vn.edu.uit.bankingapp.utils.DocUpload;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.MoneyInput;
 import vn.edu.uit.bankingapp.utils.Steps;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 67: thông tin tài chính khi đăng ký thẻ tín dụng. */
+/**
+ * Màn 67: bước 1 đăng ký thẻ tín dụng. Khai nghề nghiệp, nơi làm việc, thu nhập, cách nhận lương và tải lên giấy
+ * tờ chứng minh thu nhập (sao kê lương bắt buộc, hợp đồng lao động không bắt buộc).
+ * Giấy tờ được tải lên server ngay khi chọn (DocUpload), màn này chỉ chuyển các mã giấy tờ sang bước sau.
+ */
 public class CreditIncomeActivity extends AppCompatActivity {
 
     private TextInputLayout tilJob, tilCompany, tilIncome;
     private TextInputEditText edtJob, edtCompany, edtIncome;
     private ChipGroup chipSalary;
-    private View contractRow;
 
-    private final ActivityResultLauncher<String> pickFile = registerForActivityResult(
-            new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null && contractRow != null) {
-                    Docs.markDone(contractRow, Files.describe(this, uri) + " · đã tải lên");
-                }
+    private DocUpload salaryDoc, contractDoc;
+    private DocUpload picking;   // dòng giấy tờ đang chờ người dùng chọn file
+
+    /**
+     * Trình chọn file của Android. Màn có 2 dòng giấy tờ nhưng chỉ dùng chung 1 launcher, nên biến picking nhớ
+     * dòng nào đang chờ để trả file về đúng dòng.
+     */
+    private final ActivityResultLauncher<String[]> pickFile = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri != null && picking != null) picking.onPicked(uri);
             });
 
     private final ActivityResultLauncher<Intent> next = registerForActivityResult(
@@ -48,6 +55,7 @@ public class CreditIncomeActivity extends AppCompatActivity {
                 }
             });
 
+    /** Gắn các ô nhập (gõ lại thì xoá lỗi đỏ) và tạo 2 dòng giấy tờ. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -65,22 +73,22 @@ public class CreditIncomeActivity extends AppCompatActivity {
         edtIncome = findViewById(R.id.edtIncome);
         chipSalary = findViewById(R.id.chipSalary);
 
-        // Điền sẵn từ lịch sử nhận lương trong tài khoản, người dùng sửa lại nếu cần
-        edtJob.setText("Nhân viên văn phòng");
-        edtCompany.setText("Công ty TNHH Minh Phát");
         MoneyInput.attach(edtIncome, () -> tilIncome.setError(null));
-        MoneyInput.set(edtIncome, 15_000_000L);
         edtJob.addTextChangedListener(new TransferActivity.SimpleWatcher(s -> tilJob.setError(null)));
         edtCompany.addTextChangedListener(new TransferActivity.SimpleWatcher(s -> tilCompany.setError(null)));
         Chips.single(chipSalary, new String[]{"Chuyển khoản", "Tiền mặt"}, 0, null);
 
         LinearLayout docs = findViewById(R.id.docs);
-        Docs.add(docs, "sao-ke-luong-T7-T9.pdf", "1,2 MB · đã tải lên", true, null);
-        contractRow = Docs.add(docs, "Hợp đồng lao động", "Không bắt buộc", false, () -> pickFile.launch("*/*"));
+        salaryDoc = new DocUpload(this, docs, "salary", "Sao kê lương 3 tháng gần nhất", true, () -> pick(salaryDoc));
+        contractDoc = new DocUpload(this, docs, "contract", "Hợp đồng lao động", false, () -> pick(contractDoc));
 
         findViewById(R.id.btnNext).setOnClickListener(v -> next());
     }
 
+    /**
+     * Kiểm tra đủ thông tin, thu nhập đạt mức tối thiểu 5 triệu/tháng và giấy tờ bắt buộc đã tải xong, rồi sang
+     * bước chọn hạn mức.
+     */
     private void next() {
         boolean ok = true;
         if (text(edtJob).isEmpty()) {
@@ -96,10 +104,19 @@ public class CreditIncomeActivity extends AppCompatActivity {
             tilIncome.setError("Thu nhập tối thiểu " + Format.money(Cards.MIN_CREDIT_INCOME) + " VND/tháng");
             ok = false;
         }
-        if (!ok) return;
-        next.launch(CreditLimitActivity.intent(this, income));
+        if (!ok || !DocUpload.ready(this, salaryDoc, contractDoc)) return;
+        String source = Chips.selected(chipSalary) == 0 ? "Chuyển khoản" : "Tiền mặt";
+        next.launch(CreditLimitActivity.intent(this, income, text(edtJob) + " · " + text(edtCompany), source,
+                DocUpload.ids(salaryDoc, contractDoc)));
     }
 
+    /** Ghi nhớ dòng đang chọn rồi mở trình chọn file (chỉ hiện PDF và ảnh). */
+    private void pick(DocUpload doc) {
+        picking = doc;
+        pickFile.launch(DocUpload.MIME_TYPES);
+    }
+
+    /** Chữ trong ô nhập, đã cắt khoảng trắng. */
     private String text(TextInputEditText e) {
         return e.getText() == null ? "" : e.getText().toString().trim();
     }

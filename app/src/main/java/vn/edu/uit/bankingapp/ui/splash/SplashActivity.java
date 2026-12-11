@@ -14,8 +14,13 @@ import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.ui.onboarding.OnboardingActivity;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 
+/**
+ * Màn chào hiện logo 1,5 giây khi mở app (khai báo LAUNCHER trong AndroidManifest). Sau đó sang giới thiệu
+ * (lần đầu mở app) hoặc Đăng nhập.
+ */
 public class SplashActivity extends AppCompatActivity {
 
+    /** Hiện logo rồi hẹn 1,5 giây chuyển màn. finish() để bấm Back ở màn sau không quay lại màn chào. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

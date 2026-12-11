@@ -1,9 +1,16 @@
+/**
+ * Báo cáo, đối soát. 3 thẻ: báo cáo ngày, đối soát sổ cái, và danh mục tín dụng.
+ */
 import React, { useState } from 'react';
 import { api, download } from '../api.js';
 import { vnd, money, date, dateTime, todayVN } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Badge, Button, Tabs, Stat, Note, toast, useLoad } from '../ui.jsx';
 import Icon from '../icons.jsx';
 
+/**
+ * Báo cáo hoạt động cuối ngày của 1 ngày (theo giờ Việt Nam), mặc định hôm nay: số bút toán và giá trị theo từng loại
+ * giao dịch, từng chiều tiền.
+ */
 function Daily() {
     const [day, setDay] = useState(todayVN());
     const { data: d, error, loading } = useLoad(() => api('/reports/daily?date=' + day), [day]);
@@ -41,11 +48,21 @@ function Daily() {
                             <tr><td>Cảnh báo phát sinh / xác nhận rủi ro</td><td className="num">{d.alerts.raised} / {d.alerts.confirmed}</td></tr>
                             <tr><td>Yêu cầu được chấp thuận / trả lại</td><td className="num">{d.approvals.approved} / {d.approvals.rejected}</td></tr>
                         </tbody></table>
+                        <h4 className="sub">Việc hệ thống tự thực hiện</h4>
+                        <table className="table table-compact"><tbody>
+                            <tr><td>Hoá đơn tự động thanh toán</td><td className="num">{d.automation.autopay_paid} hoá đơn · {vnd(d.automation.autopay_amount)}</td></tr>
+                            <tr><td>Tự động thanh toán thất bại (thiếu số dư)</td><td className="num">{d.automation.autopay_failed}</td></tr>
+                            <tr><td>Tiết kiệm: trả lãi / đáo hạn</td><td className="num">{d.automation.savings_credits} bút toán · {vnd(d.automation.savings_amount)}</td></tr>
+                            <tr><td>Sao kê thẻ tín dụng chốt trong ngày</td><td className="num">{d.automation.statements}</td></tr>
+                            {d.cardLines.map((l) => <tr key={l.kind}><td>{l.kindName}</td><td className="num">{l.count} giao dịch · {vnd(l.amount)}</td></tr>)}
+                        </tbody></table>
                         <h4 className="sub">Số dư tại thời điểm lập báo cáo</h4>
                         <table className="table table-compact"><tbody>
                             <tr><td>Tiền gửi thanh toán</td><td className="num">{vnd(d.position.deposits)}</td></tr>
                             <tr><td>Tiền gửi tiết kiệm</td><td className="num">{vnd(d.position.savings)}</td></tr>
                             <tr><td>Dư nợ cho vay</td><td className="num">{vnd(d.position.outstanding)}</td></tr>
+                            <tr><td>Dư nợ thẻ tín dụng</td><td className="num">{vnd(d.position.card_debt)}</td></tr>
+                            <tr><td>Thẻ tín dụng đang quá hạn</td><td className="num">{money(d.position.cards_overdue)}</td></tr>
                             <tr><td>Tổng số khách hàng</td><td className="num">{money(d.position.customers)}</td></tr>
                         </tbody></table>
                     </div>
@@ -55,6 +72,13 @@ function Daily() {
     );
 }
 
+/**
+ * Đối soát sổ cái: nhờ server kiểm tra lại toàn bộ bút toán xem (1) mỗi bút toán có số dư sau = số dư trước ± số
+ * tiền, và (2) số dư hiện tại của từng tài khoản có bằng số dư sau bút toán cuối cùng không. Hệ thống chạy đúng thì
+ * luôn khớp; có lệch nghĩa là có ai sửa thẳng vào CSDL.
+ * Không tự chạy khi mở trang (không dùng useLoad) vì phải quét cả bảng bút toán, chỉ chạy khi bấm nút; mỗi lần chạy
+ * được ghi nhật ký.
+ */
 function Reconciliation() {
     const [r, setR] = useState(null);
     const [busy, setBusy] = useState(false);
@@ -99,6 +123,9 @@ function Reconciliation() {
     );
 }
 
+/**
+ * Chất lượng dư nợ: dư nợ chia theo nhóm nợ (theo số ngày quá hạn) và danh sách các khoản đang quá hạn kèm lãi phạt.
+ */
 function Portfolio() {
     const { data: p, error, loading } = useLoad(() => api('/reports/portfolio'));
     if (loading && !p) return <Loading />;
@@ -131,6 +158,7 @@ function Portfolio() {
     );
 }
 
+/** Chuyển giữa 3 thẻ. Mỗi thẻ là 1 component riêng nên chỉ thẻ đang mở mới gọi API. */
 export default function Reports() {
     const [tab, setTab] = useState('daily');
     return (

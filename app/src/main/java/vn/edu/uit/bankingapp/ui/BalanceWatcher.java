@@ -25,11 +25,17 @@ import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 
 /**
- * Khi app đang mở: cứ vài giây hỏi backend có thông báo mới không.
- * Có tiền vào/ra thì cập nhật số dư trên màn hình và hiện thông báo "Biến động số dư".
+ * Làm cho số dư "tự nhảy" khi có người chuyển tiền tới trong lúc app đang mở.
+ * Cách làm: cứ 8 giây hỏi server GET /notifications/since/{id} (id = thông báo mới nhất máy này đã biết). Có thông
+ * báo loại "tx" thì tải lại số dư và báo cho màn đang hiển thị vẽ lại; nếu là tiền vào thì hiện thêm thông báo hệ
+ * thống "Biến động số dư".
+ * Chỉ chạy khi app ở tiền cảnh (BankingApp gọi start / stop). Khi app tắt thì nhận biến động qua thông báo đẩy
+ * Firebase (push/PushService), và lúc có push tới mà app đang mở thì PushService gọi checkNow() để khỏi chờ đủ 8
+ * giây.
  */
 public final class BalanceWatcher {
 
+    /** Màn nào cần vẽ lại khi số dư đổi (Trang chủ, Lịch sử) thì đăng ký qua setListener. */
     public interface Listener {
         void onBalanceChanged();
     }
@@ -43,6 +49,7 @@ public final class BalanceWatcher {
     private static Context app;
     private static boolean running;
 
+    /** Vòng lặp 8 giây. Chưa đăng nhập thì vẫn lặp nhưng không gọi server. */
     private static final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -80,6 +87,7 @@ public final class BalanceWatcher {
         });
     }
 
+    /** Mỗi lúc chỉ có 1 màn nghe. Gọi ở onResume của Fragment, gỡ bằng clearListener ở onPause. */
     public static void setListener(Listener l) {
         listener = l;
     }
@@ -89,6 +97,7 @@ public final class BalanceWatcher {
         if (listener == l) listener = null;
     }
 
+    /** Nơi nhớ id thông báo mới nhất đã biết, để tắt mở app không báo lại thông báo cũ. */
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
@@ -98,6 +107,11 @@ public final class BalanceWatcher {
         prefs(c).edit().remove(KEY_LAST).apply();
     }
 
+    /**
+     * Lần đầu sau khi đăng nhập (chưa có mốc): chỉ lấy id thông báo mới nhất làm mốc, không báo gì. Từ lần sau:
+     * hỏi những thông báo có id lớn hơn mốc.
+     * Lỗi mạng thì bỏ qua, 8 giây sau hỏi lại.
+     */
     private static void check(Context a) {
         long last = prefs(a).getLong(KEY_LAST, -1);
         if (last < 0) {
@@ -111,6 +125,10 @@ public final class BalanceWatcher {
         Api.call(Api.get().notificationsSince(last), list -> handle(a, list), e -> { });
     }
 
+    /**
+     * Xử lý các thông báo mới: dời mốc lên id lớn nhất, cộng số thông báo chưa đọc (chấm đỏ ở chuông), và nếu có
+     * biến động tiền thì gọi AccountStore.refresh() lấy số dư mới rồi mới báo màn hình vẽ lại.
+     */
     private static void handle(Context a, List<Dto.Notification> list) {
         if (list == null || list.isEmpty()) return;
         long max = prefs(a).getLong(KEY_LAST, 0);
@@ -134,6 +152,11 @@ public final class BalanceWatcher {
         }
     }
 
+    /**
+     * Hiện thông báo hệ thống (thanh trạng thái). Bỏ qua nếu người dùng đã tắt "Thông báo biến động số dư" trong
+     * Cài đặt bảo mật hoặc chưa cấp quyền thông báo (Android 13 trở lên phải xin quyền). Bấm vào thông báo thì mở
+     * lại MainActivity.
+     */
     private static void show(Context c, Dto.Notification n) {
         if (!AppSettings.get(c, AppSettings.KEY_NOTIFY, true)) return;
         if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS)

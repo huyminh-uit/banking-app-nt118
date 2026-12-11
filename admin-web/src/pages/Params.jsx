@@ -1,10 +1,18 @@
+/**
+ * Tham số hệ thống: các con số vận hành (hạn mức, lãi suất, ngưỡng cảnh báo...) được đưa ra khỏi code để đổi mà không
+ * phải deploy lại. Đổi tham số là việc ảnh hưởng mọi khách nên cũng đi 2 lớp: đề nghị ở đây, duyệt ở Hàng chờ phê
+ * duyệt, duyệt xong server áp dụng ngay.
+ * Danh sách tham số, đơn vị và khoảng giá trị cho phép khai báo ở backend/src/admin/params.js.
+ */
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { money, dateTime } from '../format.js';
 import { Card, Loading, ErrorBox, Badge, Button, FormModal, Note, toast, useLoad } from '../ui.jsx';
 
+/** Giá trị kèm đơn vị: tiền thì thêm dấu chấm phân cách và ₫. */
 const show = (p, v) => (p.unit === 'VND' ? money(v) + ' ₫' : `${v} ${p.unit}`);
 
+/** Hộp đề nghị đổi 1 tham số: giá trị mới + lý do. Server kiểm tra giá trị có nằm trong khoảng cho phép không. */
 function Propose({ param, onClose, onDone }) {
     const [value, setValue] = useState(String(param.value));
     const [note, setNote] = useState('');
@@ -22,6 +30,10 @@ function Propose({ param, onClose, onDone }) {
     );
 }
 
+/**
+ * Bảng tham số. Tham số đang có đề nghị chờ duyệt thì hiện mã đề nghị thay cho nút; nút "Đề nghị đổi" chỉ hiện với
+ * người có quyền (cờ canPropose từ server).
+ */
 export default function Params() {
     const { data, error, loading, reload } = useLoad(() => api('/params'));
     const [dialog, setDialog] = useState(null);

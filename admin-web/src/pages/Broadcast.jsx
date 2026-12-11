@@ -1,7 +1,12 @@
+/**
+ * Thông báo hàng loạt: soạn 1 thông báo gửi cho mọi khách hàng đang hoạt động. Gửi nhầm là cả hệ thống nhận, nên
+ * người soạn chỉ được TRÌNH nội dung; thông báo chỉ đi sau khi người khác duyệt ở Hàng chờ phê duyệt.
+ */
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { Card, Button, ErrorBox, Confirm, toast } from '../ui.jsx';
 
+/** Server trả về mã tờ trình và số khách dự kiến nhận để người soạn biết quy mô trước khi nội dung được duyệt. */
 export default function Broadcast() {
     const [title, setTitle] = useState('');
     const [body, setBody] = useState('');

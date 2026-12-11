@@ -37,6 +37,13 @@ import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.ui.SubScreenActivity;
 
+/**
+ * Tab Thống kê: biểu đồ vòng chi tiêu theo danh mục của 1 tháng, biểu đồ cột tổng chi 6 tháng gần nhất, và 1 dòng
+ * nhận xét.
+ * Số liệu là tổng hợp do server tính (GET /transactions/summary?month=yyyy-MM), app không tự cộng từ danh sách
+ * giao dịch. Tải 6 tháng 1 lần rồi giữ trong mảng summaries, đổi tháng xem không cần gọi lại.
+ * Vị trí trong 2 mảng months / summaries: 0 là tháng cũ nhất, 5 là tháng này.
+ */
 public class StatsFragment extends Fragment {
 
     private static final Locale VI = Locale.forLanguageTag("vi-VN");
@@ -56,6 +63,7 @@ public class StatsFragment extends Fragment {
     private int selected = MONTHS - 1;
     private boolean syncing = false;
 
+    /** Chỉ nạp layout. */
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -63,6 +71,10 @@ public class StatsFragment extends Fragment {
         return inflater.inflate(R.layout.fragment_stats, container, false);
     }
 
+    /**
+     * Tính 6 tháng cần xem, đặt tên 3 chip theo 3 tháng gần nhất (id chip trong layout là chipM8/M9/M10 từ bản
+     * thiết kế, tên hiển thị thì đặt lại ở đây). Tháng cũ hơn chọn qua nút lịch.
+     */
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
@@ -110,6 +122,7 @@ public class StatsFragment extends Fragment {
         tvAiNote.setText("Đang phân tích chi tiêu…");
     }
 
+    /** Tải lại số liệu mỗi lần mở tab. */
     @Override
     public void onResume() {
         super.onResume();
@@ -131,6 +144,10 @@ public class StatsFragment extends Fragment {
         }
     }
 
+    /**
+     * Hộp thoại chọn 1 trong 6 tháng, tháng mới nhất nằm trên cùng nên vị trí trong danh sách ngược với vị trí
+     * trong mảng.
+     */
     private void pickMonth() {
         String[] labels = new String[MONTHS];
         for (int i = 0; i < MONTHS; i++) {
@@ -239,6 +256,10 @@ public class StatsFragment extends Fragment {
         return sb.toString();
     }
 
+    /**
+     * Vẽ 6 cột bằng View thường (không dùng thư viện biểu đồ). Chiều cao cột tỉ lệ với tháng chi nhiều nhất (cột
+     * đó cao 90dp); tháng không chi vẫn có vạch 2dp để thấy có cột. Số trên đầu cột tính bằng triệu đồng.
+     */
     private void renderBars(int selected) {
         barChart.removeAllViews();
 
@@ -288,10 +309,12 @@ public class StatsFragment extends Fragment {
         }
     }
 
+    /** Viết tắt cho ContextCompat.getColor. */
     private int color(@ColorRes int res) {
         return ContextCompat.getColor(requireContext(), res);
     }
 
+    /** Đổi dp sang pixel. */
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }

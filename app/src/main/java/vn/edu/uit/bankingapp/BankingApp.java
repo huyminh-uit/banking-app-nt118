@@ -13,10 +13,21 @@ import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.data.api.ApiClient;
 import vn.edu.uit.bankingapp.ui.BalanceWatcher;
 
+/**
+ * Lớp chạy đầu tiên khi mở app, trước mọi màn hình (khai báo ở android:name trong AndroidManifest). Mấy thứ dùng
+ * chung toàn app phải khởi tạo ở đây: kết nối API, dữ liệu tài khoản đã lưu, kênh thông báo.
+ */
 public class BankingApp extends Application {
 
+    /** Mã kênh thông báo biến động số dư. BalanceWatcher và PushService đều bắn thông báo vào kênh này. */
     public static final String CHANNEL_BALANCE = "balance";
 
+    /**
+     * Thứ tự quan trọng: ApiClient.init phải chạy trước vì AccountStore và các màn đều cần token đã lưu.
+     * Phần cuối đếm số màn đang hiện để biết app đang mở hay đã ẩn: màn đầu tiên hiện lên thì bắt đầu hỏi số dư
+     * định kỳ, màn cuối cùng ẩn đi thì dừng. Phải đếm chứ không dùng cờ true/false, vì khi chuyển từ màn A sang
+     * màn B thì B hiện trước rồi A mới ẩn, dùng cờ sẽ bị dừng nhầm.
+     */
     @Override
     public void onCreate() {
         super.onCreate();

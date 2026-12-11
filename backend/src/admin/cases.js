@@ -17,6 +17,7 @@ const CATEGORIES = {
 };
 const STATUS = { open: 'Mới tiếp nhận', processing: 'Đang xử lý', resolved: 'Đã giải quyết', rejected: 'Từ chối khiếu nại' };
 
+/** Phiếu tra soát trả cho web. overdue = còn đang mở mà đã quá hạn xử lý. */
 function caseJson(c) {
     const open = c.status === 'open' || c.status === 'processing';
     return {
@@ -34,6 +35,7 @@ const SELECT = `SELECT c.*, u.full_name, u.phone, s.full_name AS assignee_name, 
 const router = express.Router();
 router.use('/cases', can('cases.handle'));
 
+// GET /admin/cases?status=&mine=1 — hàng phiếu tra soát. Mặc định chỉ hiện phiếu đang mở; phiếu gần hết hạn xếp trước
 router.get('/cases', wrap(async (req, res) => {
     const where = [];
     const params = [];
@@ -51,12 +53,17 @@ router.get('/cases', wrap(async (req, res) => {
     res.json({ items: r.rows.map(caseJson) });
 }));
 
+/**
+ * Lấy phiếu theo id. lock = true thì khoá riêng dòng cases (FOR UPDATE OF c), không khoá các bảng được JOIN kèm.
+ */
 async function load(id, client = db, lock = false) {
     const c = (await client.query(`${SELECT} WHERE c.id = $1${lock ? ' FOR UPDATE OF c' : ''}`, [id])).rows[0];
     if (!c) throw notFound('Không tìm thấy phiếu tra soát');
     return c;
 }
 
+// GET /admin/cases/:id — chi tiết phiếu: giao dịch bị khiếu nại, toàn bộ trao đổi (gồm cả ghi chú nội bộ mà khách
+// không thấy) và các đề nghị hoàn tiền
 router.get('/cases/:id', wrap(async (req, res) => {
     const c = await load(intParam(req.params.id));
     const [ev, tx, ap] = await Promise.all([
@@ -72,6 +79,7 @@ router.get('/cases/:id', wrap(async (req, res) => {
     });
 }));
 
+/** Phiếu đã đóng thì không thao tác tiếp được. */
 function mustBeOpen(c) {
     if (c.status !== 'open' && c.status !== 'processing') throw bad('CASE_CLOSED', 'Phiếu tra soát đã đóng');
 }
@@ -131,6 +139,11 @@ router.post('/cases/:id/refund', can('refund.request'), wrap(async (req, res) =>
     res.status(201).json({ approvalCode: a.code, level: a.level });
 }));
 
+/**
+ * Đóng phiếu với kết quả resolved (đã giải quyết) hoặc rejected (từ chối khiếu nại). Bắt buộc ghi kết quả xử lý, câu
+ * này được gửi cho khách. Không cho đóng khi còn đề nghị hoàn tiền đang chờ duyệt, để không có phiếu đã đóng mà tiền
+ * hoàn còn treo.
+ */
 async function close(req, res, status) {
     const resolution = v.str(req.body.resolution).slice(0, 1000);
     if (resolution.length < 10) throw bad('RESOLUTION_REQUIRED', 'Nhập kết quả xử lý gửi cho khách hàng (ít nhất 10 ký tự)');
@@ -151,6 +164,7 @@ async function close(req, res, status) {
     res.json({ ok: true });
 }
 
+// POST /admin/cases/:id/resolve và /reject — đóng phiếu
 router.post('/cases/:id/resolve', wrap((req, res) => close(req, res, 'resolved')));
 router.post('/cases/:id/reject', wrap((req, res) => close(req, res, 'rejected')));
 

@@ -21,6 +21,7 @@ import vn.edu.uit.bankingapp.utils.Ui;
 /** Màn 84: danh sách ví hỗ trợ liên kết. */
 public class WalletsActivity extends AppCompatActivity {
 
+    /** Dựng khung và câu giới thiệu. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -32,12 +33,16 @@ public class WalletsActivity extends AppCompatActivity {
                 + "thẳng từ tài khoản " + AccountStore.accountDisplay() + " trong hạn mức bạn đặt.");
     }
 
+    /** Tải lại trạng thái liên kết (vừa liên kết / huỷ ở màn khác). */
     @Override
     protected void onResume() {
         super.onResume();
         Wallets.refresh(this, this::render);
     }
 
+    /**
+     * Liệt kê 6 ví hỗ trợ. Ví đã liên kết hiện hạn mức và nút Quản lý, ví chưa liên kết hiện nút Liên kết.
+     */
     private void render() {
         LinearLayout list = findViewById(R.id.wallets);
         list.removeAllViews();

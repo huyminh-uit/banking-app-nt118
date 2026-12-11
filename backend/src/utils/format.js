@@ -1,3 +1,6 @@
+/**
+ * Định dạng dùng chung: tiền, tên không dấu, che email, sinh mã giao dịch, mốc đầu ngày theo giờ Việt Nam.
+ */
 const crypto = require('crypto');
 
 /** 12450000 -> "12.450.000" */

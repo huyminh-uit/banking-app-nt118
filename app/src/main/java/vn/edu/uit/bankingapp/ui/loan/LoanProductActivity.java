@@ -33,6 +33,7 @@ public class LoanProductActivity extends AppCompatActivity {
     static final String EXTRA_AMOUNT = "amount";
     static final String EXTRA_TERM = "term";
 
+    /** type: Loans.CONSUMER hoặc Loans.BUSINESS. */
     public static void open(Context c, int type) {
         c.startActivity(new Intent(c, LoanProductActivity.class).putExtra(EXTRA_TYPE, type));
     }
@@ -48,6 +49,11 @@ public class LoanProductActivity extends AppCompatActivity {
                 if (r.getResultCode() == RESULT_OK) finish();
             });
 
+    /**
+     * Màn dùng chung cho 2 sản phẩm, chữ và màu đổi theo loại. Phần tính thử: sửa số tiền hoặc chọn kỳ hạn là
+     * recalc() tính lại ngay tiền trả hằng tháng.
+     * Bấm Đăng ký thì mang số tiền + kỳ hạn đang chọn sang màn đăng ký để khỏi nhập lại.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -106,6 +112,7 @@ public class LoanProductActivity extends AppCompatActivity {
         recalc();
     }
 
+    /** Số tiền vay phải nằm trong hạn mức của sản phẩm. */
     private boolean valid() {
         long amount = MoneyInput.value(edtAmount);
         if (amount < product.min || amount > product.max) {

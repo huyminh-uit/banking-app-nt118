@@ -16,8 +16,14 @@ import vn.edu.uit.bankingapp.data.api.ApiService;
 import vn.edu.uit.bankingapp.data.api.Dto;
 
 /**
- * Thẻ ngân hàng (màn 59–70): 3 loại thẻ và trạng thái thẻ người dùng đang có.
- * Mỗi tài khoản mở xong được cấp sẵn thẻ ghi nợ nội địa Napas. Số thẻ, trạng thái, cài đặt lấy từ server (API /cards).
+ * Thẻ ngân hàng (màn 59–70). File này có 2 phần:
+ * - Phần cố định: mô tả 3 loại thẻ (tên, phí, quyền lợi, điều kiện) để hiện ở các màn giới thiệu, nằm trong mảng
+ * ALL.
+ * - Phần lấy từ server (API /cards): người dùng đang có thẻ nào, số thẻ, trạng thái khoá / báo mất, các công tắc
+ * online / ATM / không chạm, hồ sơ thẻ tín dụng. Giữ trong OWNED để các màn dùng chung.
+ * Mỗi người chỉ có tối đa 1 thẻ mỗi loại nên các hàm đều tra theo key loại thẻ (napas / visa / platinum) chứ không
+ * theo id thẻ.
+ * Nhiều hàm còn tham số Context nhưng hiện không dùng tới, giữ lại để không phải sửa các chỗ gọi.
  */
 public final class Cards {
 
@@ -44,6 +50,7 @@ public final class Cards {
         public final String[][] fees;
         public final String[] conditions;
 
+        /** Chỉ dùng để khai báo 3 thẻ trong mảng ALL bên dưới. */
         Type(String key, String name, String fullName, String screenTitle, String listSub, String label,
              String brand, String bin, String middle, String last4, boolean credit, long annualFee,
              String[] badges, String[] benefits, String[][] fees, String[] conditions) {
@@ -73,11 +80,13 @@ public final class Cards {
             return full && revealed != null ? revealed : c.numberMasked;
         }
 
+        /** 4 số cuối của thẻ thật, chưa có thẻ thì hiện chấm. */
         public String last4() {
             Dto.Card c = card(key);
             return c == null ? "••••" : c.last4;
         }
 
+        /** "Miễn phí" hoặc "99.000 VND/năm". */
         public String annualFeeText() {
             if (annualFee == 0) return "Miễn phí";
             return vn.edu.uit.bankingapp.utils.Format.money(annualFee) + " VND/năm";
@@ -99,7 +108,7 @@ public final class Cards {
                     false, 99_000,
                     new String[]{"Phát hành miễn phí", "Visa"},
                     new String[]{"Thanh toán tại hơn 200 quốc gia và vùng lãnh thổ", "Mua sắm online trong và ngoài nước",
-                            "Hoàn tiền 1% khi mua online (tối đa 100.000 VND/tháng)", "Bảo mật 3D Secure bằng mã OTP"},
+                            "Khoá / mở thẻ, bật tắt thanh toán online ngay trong app", "Bảo mật 3D Secure bằng mã OTP"},
                     new String[][]{{"Phí phát hành", "Miễn phí"}, {"Phí thường niên", "99.000 VND/năm"},
                             {"Phí giao dịch ngoại tệ", "2,5% giá trị"}, {"Rút ATM nước ngoài", "4% (tối thiểu 50.000)"}},
                     new String[0]),
@@ -107,14 +116,15 @@ public final class Cards {
                     "Chi tiêu trước, trả sau đến 45 ngày", "PLATINUM", "VISA", "4532", "77810045", "7716",
                     true, 299_000,
                     new String[]{"Miễn phí năm đầu", "Duyệt nhanh"},
-                    new String[]{"Miễn lãi đến 45 ngày", "Trả góp 0% tại các cửa hàng đối tác",
-                            "Hoàn tiền 2% ăn uống, 0,5% chi tiêu khác", "Nhắc hạn thanh toán và phân tích chi tiêu bằng AI"},
+                    new String[]{"Miễn lãi đến 45 ngày khi trả đủ dư nợ sao kê", "Thanh toán hoá đơn, nạp điện thoại bằng thẻ ngay trong app",
+                            "Sao kê ngày 25, nhắc hạn thanh toán trước 3 ngày", "Trả nợ thẻ bất cứ lúc nào từ tài khoản thanh toán"},
                     new String[][]{{"Hạn mức", "Đến 100.000.000 VND"}, {"Phí thường niên", "299.000 VND (miễn năm đầu)"},
                             {"Lãi suất", "28%/năm"}, {"Rút tiền mặt", "4% (tối thiểu 100.000)"}},
                     new String[]{"Từ 18 tuổi, đã xác thực eKYC", "Thu nhập từ 5.000.000 VND/tháng",
                             "Không có nợ xấu trên hệ thống CIC"})
     };
 
+    /** Hạn thẻ hiện trên thẻ mẫu ở màn giới thiệu. Thẻ thật dùng expiry(key). */
     public static final String EXPIRY = "10/31";
     public static final long DEBIT_DAILY_LIMIT = 50_000_000L;
     public static final long MIN_CREDIT_INCOME = 5_000_000L;
@@ -138,15 +148,18 @@ public final class Cards {
 
     private Cards() {}
 
+    /** Tìm loại thẻ theo key. Key lạ thì trả thẻ Napas để màn hình không bị null. */
     public static Type get(String key) {
         for (Type t : ALL) if (t.key.equals(key)) return t;
         return ALL[0];
     }
 
+    /** Thẻ thật của người dùng thuộc loại này, null nếu chưa mở. */
     public static Dto.Card card(String key) {
         return OWNED.get(key);
     }
 
+    /** Cập nhật 1 thẻ vào bộ nhớ sau mỗi lần server trả thẻ về. Thẻ đã đóng thì bỏ khỏi danh sách. */
     private static void put(Dto.Card c) {
         if (c == null) return;
         if ("closed".equals(c.status)) OWNED.remove(c.product);
@@ -173,15 +186,18 @@ public final class Cards {
         return list;
     }
 
+    /** Đã có thẻ loại này chưa. */
     public static boolean isOwned(Context c, String key) {
         return OWNED.containsKey(key);
     }
 
+    /** Có thẻ nhựa không, hay chỉ là thẻ phi vật lý. Thẻ phi vật lý thì ẩn mục rút ATM / không chạm. */
     public static boolean isPhysical(Context c, String key) {
         Dto.Card k = card(key);
         return k == null || k.physical;
     }
 
+    /** Hạn thẻ dạng MM/YY. */
     public static String expiry(String key) {
         Dto.Card k = card(key);
         return k == null ? "—" : k.expiry;
@@ -201,11 +217,15 @@ public final class Cards {
         }
     }
 
+    /**
+     * Thẻ bị nhân viên ngân hàng khoá từ web nội bộ. Trường hợp này người dùng không tự mở khoá trong app được.
+     */
     public static boolean lockedByBank(String key) {
         Dto.Card k = card(key);
         return k != null && "bank".equals(k.lockedBy);
     }
 
+    /** Dòng trạng thái hiện dưới thẻ. Thứ tự ưu tiên: báo mất > ngân hàng khoá > tự khoá > đang hoạt động. */
     public static String statusText(Context c, String key) {
         if (setting(c, key, SET_LOST)) return "Đã báo mất";
         if (lockedByBank(key)) return "Ngân hàng tạm khoá";
@@ -213,6 +233,10 @@ public final class Cards {
         return "Đang hoạt động";
     }
 
+    /**
+     * Dùng chung cho các API trả về thẻ sau khi thay đổi: lưu thẻ mới vào bộ nhớ rồi báo ok, lỗi thì Toast và báo
+     * false để màn hình gạt công tắc về vị trí cũ.
+     */
     private static void handle(Activity a, Call<Dto.CardRes> call, Result r) {
         Api.call(a, call, res -> {
             put(res.card);
@@ -224,8 +248,11 @@ public final class Cards {
     }
 
     /**
-     * Đổi cài đặt thẻ trên server: khoá / mở khoá (cần pinToken) / báo mất (cần pinToken) /
-     * bật tắt thanh toán online, ATM, không chạm.
+     * Đổi trạng thái / cài đặt thẻ trên server. Mỗi loại đi 1 API riêng:
+     * - Khoá thẻ: không cần PIN, để lúc mất thẻ khoá được ngay.
+     * - Mở khoá, báo mất: phải có pinToken (người dùng vừa nhập đúng PIN ở PinSheet).
+     * - Bật tắt online / ATM / không chạm: gửi đúng 1 trường thay đổi, các trường khác để null thì server giữ
+     * nguyên.
      */
     public static void update(Activity a, String key, String setting, boolean on, String pinToken, Result r) {
         Dto.Card k = card(key);
@@ -255,7 +282,10 @@ public final class Cards {
         handle(a, Api.get().openCard(new Dto.OpenCardReq(key, physical, pinToken)), r);
     }
 
-    /** Cấp lại thẻ mới (số thẻ mới) cho thẻ đã báo mất. */
+    /**
+     * Cấp lại thẻ (số thẻ mới) cho thẻ đã báo mất. Gỡ thẻ cũ khỏi bộ nhớ trước, server trả thẻ mới thì handle()
+     * nạp vào; nếu lỗi thì gắn lại thẻ cũ để màn hình không bị trống.
+     */
     public static void reissue(Activity a, String key, String pinToken, Result r) {
         Dto.Card k = card(key);
         if (k == null) return;
@@ -280,10 +310,15 @@ public final class Cards {
         });
     }
 
+    /** Quên số thẻ đầy đủ (rời màn chi tiết thẻ, hoặc hết 30 giây hiện số). */
     public static void hideNumber(String key) {
         REVEALED.remove(key);
     }
 
+    /**
+     * Đặt / đổi PIN của thẻ (dùng khi rút ATM / quẹt thẻ, khác với PIN giao dịch của app; app cho đặt 4 số, server nhận 4 đến 6 số). Cần pinToken của PIN giao dịch
+     * để xác nhận chính chủ.
+     */
     public static void setCardPin(Activity a, String key, String pin, String pinToken, Result r) {
         Dto.Card k = card(key);
         if (k == null) return;
@@ -298,11 +333,19 @@ public final class Cards {
 
     // ---------------- Hồ sơ thẻ tín dụng (màn 69) ----------------
 
-    public static void submitCredit(Activity a, long income, long limit, String job, Api.Ok<Dto.CreditApplication> ok, Api.Fail fail) {
+    /**
+     * Gửi hồ sơ mở thẻ tín dụng: thu nhập, hạn mức đề nghị, nghề nghiệp, nguồn thu nhập và id các giấy tờ đã tải
+     * lên trước đó bằng DocUpload. Hồ sơ vào trạng thái chờ duyệt, nhân viên duyệt trên web nội bộ thì thẻ mới
+     * được tạo.
+     */
+    public static void submitCredit(Activity a, long income, long limit, String job, String incomeSource, java.util.List<Long> documentIds,
+                                    Api.Ok<Dto.CreditApplication> ok, Api.Fail fail) {
         Dto.CreditReq body = new Dto.CreditReq();
         body.income = income;
         body.requestedLimit = limit;
         body.job = job;
+        body.incomeSource = incomeSource;
+        body.documentIds = documentIds;
         Api.call(a, Api.get().applyCredit(body), r -> {
             creditApp = r.application;
             ok.run(r.application);

@@ -38,6 +38,10 @@ public final class Session {
 
     private Session() {}
 
+    /**
+     * Bắt đầu đếm giờ. MainActivity gọi ngay sau khi đăng nhập xong. Gọi nhiều lần cũng không sao, lần sau bị bỏ
+     * qua.
+     */
     public static void start(Activity activity) {
         if (running) return;
         running = true;
@@ -50,6 +54,7 @@ public final class Session {
         handler.postDelayed(check, CHECK_EVERY_MS);
     }
 
+    /** Ngừng đếm (đăng xuất, hoặc đã hiện hộp "hết phiên"). */
     public static void stop() {
         if (!running) return;
         running = false;
@@ -58,10 +63,20 @@ public final class Session {
         app = null;
     }
 
+    /**
+     * Ghi nhận người dùng vừa thao tác, tính lại 5 phút từ đầu. Màn nào có việc chạy lâu mà không chạm (quét mặt,
+     * quét QR) có thể tự gọi hàm này.
+     */
     public static void touch() {
         lastAction = SystemClock.elapsedRealtime();
     }
 
+    /**
+     * Cứ 15 giây kiểm tra 1 lần xem đã quá 5 phút chưa. Dùng elapsedRealtime (đồng hồ đếm từ lúc bật máy) chứ
+     * không dùng giờ hệ thống, để người dùng chỉnh giờ điện thoại cũng không lách được.
+     * Đã hết hạn mà chưa có màn nào đang hiện (app ở nền) thì giữ cờ expired, lần kiểm tra sau có màn hình mới bật
+     * hộp thoại.
+     */
     private static final Runnable check = new Runnable() {
         @Override
         public void run() {
@@ -78,6 +93,10 @@ public final class Session {
         }
     };
 
+    /**
+     * Hộp thoại không tắt được bằng cách bấm ra ngoài; nút duy nhất đưa về màn Đăng nhập và xoá hết các màn phía
+     * sau để không bấm Back quay lại được.
+     */
     private static void showExpired(Activity a) {
         stop();
         new NoticeDialog(a, R.drawable.ic_lock, R.color.warning, R.color.warning_soft,
@@ -89,7 +108,12 @@ public final class Session {
                 .show();
     }
 
-    /** Bọc Window.Callback của màn hình để biết người dùng có chạm hay gõ phím không. */
+    /**
+     * Làm sao biết người dùng có chạm màn hình mà không phải sửa từng Activity: mọi cú chạm / phím bấm đều đi qua
+     * Window.Callback của màn đó trước, nên ta bọc callback gốc bằng 1 lớp trung gian (Proxy), thấy
+     * dispatchTouchEvent hoặc dispatchKeyEvent thì gọi touch() rồi chuyển tiếp nguyên vẹn cho callback gốc.
+     * Đã bọc rồi (isProxyClass) thì thôi, vì onResume chạy nhiều lần cho cùng 1 màn.
+     */
     private static void watch(Activity a) {
         Window w = a.getWindow();
         Window.Callback original = w.getCallback();
@@ -108,6 +132,10 @@ public final class Session {
         w.setCallback(wrapped);
     }
 
+    /**
+     * Theo dõi màn nào đang ở trên cùng. Chỉ cần onActivityResumed, các hàm còn lại bắt buộc phải khai báo nên để
+     * trống.
+     */
     private static final Application.ActivityLifecycleCallbacks callbacks =
             new Application.ActivityLifecycleCallbacks() {
                 @Override

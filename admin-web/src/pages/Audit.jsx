@@ -1,9 +1,20 @@
+/**
+ * Nhật ký kiểm toán: mọi thao tác của nhân viên trên web nội bộ (ai, làm gì, với đối tượng nào, lúc nào, từ IP nào,
+ * giá trị trước và sau). Chỉ đọc; không có API nào sửa hay xoá nhật ký.
+ * Mỗi dòng nhật ký chứa mã băm tính từ nội dung của nó cộng với mã băm của dòng liền trước, nên sửa hoặc xoá 1 dòng
+ * bất kỳ trong CSDL sẽ làm đứt chuỗi từ dòng đó trở đi. Nút "Kiểm tra toàn vẹn" nhờ server tính lại cả chuỗi
+ * (backend/src/admin/audit.js).
+ */
 import React, { useState } from 'react';
 import { api, download } from '../api.js';
 import { dateTime, ACTIONS, todayVN } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Button, Pager, Modal, Rows, Note, toast, useLoad } from '../ui.jsx';
 import Icon from '../icons.jsx';
 
+/**
+ * Lọc theo từ khoá, loại thao tác, khoảng ngày; bấm 1 dòng để xem chi tiết (row). check là kết quả kiểm tra toàn vẹn:
+ * { busy } khi đang chạy, sau đó là { ok, total } hoặc { ok: false, brokenAt, reason }.
+ */
 export default function Audit() {
     const [f, setF] = useState({ q: '', action: '', from: '', to: '' });
     const [query, setQuery] = useState(f);

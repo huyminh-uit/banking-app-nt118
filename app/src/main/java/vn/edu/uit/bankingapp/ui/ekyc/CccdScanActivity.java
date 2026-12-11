@@ -42,13 +42,22 @@ import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.data.model.CccdInfo;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 13: quét mã QR trên CCCD gắn chip để tự điền thông tin (CameraX + ML Kit). */
+/**
+ * Màn 13: quét mã QR ở mặt trước CCCD gắn chip để tự điền thông tin, người dùng khỏi phải gõ tay 6 trường.
+ * CameraX lấy hình từ camera sau, mỗi khung hình đưa cho ML Kit tìm mã QR. Đọc được thì CccdInfo.parse tách chuỗi
+ * trong mã thành số CCCD, họ tên, ngày sinh... rồi chuyển sang màn xác nhận (màn 15).
+ * Không quét được vẫn có 2 lối khác: chọn ảnh có sẵn trong máy, hoặc nhập tay.
+ */
 public class CccdScanActivity extends AppCompatActivity {
 
     private PreviewView previewView;
     private TextView tvHint;
     private Camera camera;
     private boolean torchOn = false;
+    /**
+     * Đã xử lý 1 mã rồi. Camera vẫn tiếp tục đưa khung hình tới nên phải có cờ này, không thì cùng 1 mã sẽ mở màn
+     * xác nhận nhiều lần.
+     */
     private boolean handled = false;
     private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
     private final BarcodeScanner scanner = BarcodeScanning.getClient(
@@ -63,6 +72,9 @@ public class CccdScanActivity extends AppCompatActivity {
     private final ActivityResultLauncher<PickVisualMediaRequest> pickImage = registerForActivityResult(
             new ActivityResultContracts.PickVisualMedia(), this::scanImage);
 
+    /**
+     * Gắn các nút và xin quyền camera nếu chưa có. Màn nền tối nên đổi biểu tượng thanh trạng thái sang màu trắng.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -101,6 +113,11 @@ public class CccdScanActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Gắn camera sau vào Preview (hình người dùng thấy) và ImageAnalysis (đưa khung hình cho ML Kit).
+     * Điểm dễ sai: mỗi khung hình (proxy) BẮT BUỘC phải close() sau khi xử lý xong, quên thì CameraX không gửi
+     * khung tiếp theo và màn quét đứng hình. Vì ML Kit chạy bất đồng bộ nên close đặt trong addOnCompleteListener.
+     */
     @OptIn(markerClass = ExperimentalGetImage.class)
     private void startCamera() {
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(this);
@@ -133,6 +150,7 @@ public class CccdScanActivity extends AppCompatActivity {
         }, ContextCompat.getMainExecutor(this));
     }
 
+    /** Tìm mã QR trong 1 ảnh chọn từ thư viện (dùng khi camera hỏng hoặc đã chụp sẵn CCCD). */
     private void scanImage(Uri uri) {
         if (uri == null) return;
         try {
@@ -145,6 +163,10 @@ public class CccdScanActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * ML Kit trả về các mã tìm thấy trong khung hình. Lấy mã đầu tiên có nội dung: đúng định dạng CCCD thì sang
+     * màn xác nhận, không đúng (quét nhầm QR khác) thì báo và cho quét lại.
+     */
     private void onBarcodes(List<Barcode> list) {
         for (Barcode b : list) {
             if (b.getRawValue() == null || handled) continue;
@@ -165,6 +187,7 @@ public class CccdScanActivity extends AppCompatActivity {
         }
     }
 
+    /** Bật / tắt đèn flash để quét trong chỗ tối. */
     private void toggleTorch() {
         if (camera == null || !camera.getCameraInfo().hasFlashUnit()) {
             Toast.makeText(this, "Máy không có đèn flash", Toast.LENGTH_SHORT).show();
@@ -177,6 +200,7 @@ public class CccdScanActivity extends AppCompatActivity {
                 : ColorStateList.valueOf(Color.parseColor("#33FFFFFF")));
     }
 
+    /** Dừng luồng phân tích và giải phóng bộ quét của ML Kit. */
     @Override
     protected void onDestroy() {
         analyzer.shutdown();

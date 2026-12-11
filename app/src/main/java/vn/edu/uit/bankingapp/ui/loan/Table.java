@@ -17,6 +17,7 @@ final class Table {
 
     private Table() {}
 
+    /** Dòng tiêu đề bảng: chữ xám nhạt, có đường kẻ bên dưới. */
     static void header(LinearLayout parent, String... cells) {
         LinearLayout row = row(parent, cells, null, false);
         View line = new View(parent.getContext());

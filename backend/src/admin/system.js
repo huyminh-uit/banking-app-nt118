@@ -18,10 +18,13 @@ const router = express.Router();
 
 // ===================== Nhân viên =====================
 
+// GET /admin/roles — danh sách chức danh và quyền của từng chức danh (cho trang Nhân viên)
 router.get('/roles', (req, res) => res.json({
     roles: Object.entries(rbac.ROLES).map(([key, name]) => ({ key, name, permissions: rbac.permissionsOf(key) }))
 }));
 
+// GET /admin/staff — danh sách nhân viên, kèm ai đang trực tuyến (có phiên chưa kết thúc và vừa thao tác trong 15
+// phút)
 router.get('/staff', can('staff.manage'), wrap(async (req, res) => {
     const r = await db.query(`SELECT s.*, (SELECT COUNT(*) FROM staff_sessions x WHERE x.staff_id = s.id AND x.ended_at IS NULL
         AND x.last_seen_at > now() - ($1 || ' minutes')::interval)::int AS online FROM staff s ORDER BY s.id`, [String(sec.IDLE_MINUTES)]);
@@ -49,12 +52,16 @@ router.post('/staff', can('staff.manage'), wrap(async (req, res) => {
     res.status(201).json({ ...staffJson(s), tempPassword: temp });
 }));
 
+/** Nhân viên được nhắc tới trong đường dẫn (/staff/:id). */
 async function target(req) {
     const s = (await db.query('SELECT * FROM staff WHERE id = $1', [intParam(req.params.id)])).rows[0];
     if (!s) throw notFound('Không tìm thấy nhân viên');
     return s;
 }
 
+/**
+ * Kết thúc ngay mọi phiên đang mở của 1 nhân viên (dùng khi vô hiệu hoá, đổi chức danh, đặt lại mật khẩu / 2FA).
+ */
 const endSessions = (id, reason) => db.query(`UPDATE staff_sessions SET ended_at = now(), end_reason = $2 WHERE staff_id = $1 AND ended_at IS NULL`, [id, reason]);
 
 // Đổi chức danh / vô hiệu hoá: có hiệu lực ngay, phiên đang mở của người đó bị kết thúc
@@ -106,6 +113,8 @@ router.post('/staff/:id/reset-2fa', can('staff.manage'), wrap(async (req, res) =
     res.json({ ok: true });
 }));
 
+// GET /admin/logins?failed=1 — lịch sử đăng nhập của nhân viên, lọc riêng các lần thất bại để soát dấu hiệu dò mật
+// khẩu
 router.get('/logins', can('logins.view'), wrap(async (req, res) => {
     const { limit, offset } = page(req, 50);
     const where = req.query.failed === '1' ? `WHERE l.result <> 'ok'` : '';
@@ -118,6 +127,7 @@ router.get('/logins', can('logins.view'), wrap(async (req, res) => {
 
 // ===================== Nhật ký kiểm toán =====================
 
+/** Điều kiện lọc nhật ký (từ khoá, loại thao tác, khoảng ngày), dùng chung cho xem và xuất CSV. */
 function auditFilter(req) {
     const params2 = [];
     const where = [];
@@ -133,6 +143,7 @@ function auditFilter(req) {
     return { params2, w: where.length ? 'WHERE ' + where.join(' AND ') : '' };
 }
 
+// GET /admin/audit-logs — xem nhật ký kiểm toán, mới nhất trước
 router.get('/audit-logs', can('audit.view'), wrap(async (req, res) => {
     const { limit, offset } = page(req, 30);
     const { params2, w } = auditFilter(req);
@@ -142,6 +153,8 @@ router.get('/audit-logs', can('audit.view'), wrap(async (req, res) => {
     res.json({ items: r.rows.map(audit.toJson), total, actions });
 }));
 
+// GET /admin/audit-logs/export — tải nhật ký dạng CSV (tối đa 10.000 dòng). Chính việc tải về cũng được ghi thành 1
+// dòng nhật ký
 router.get('/audit-logs/export', can('audit.view'), wrap(async (req, res) => {
     const { params2, w } = auditFilter(req);
     const r = await db.query(`SELECT * FROM audit_logs ${w} ORDER BY id DESC LIMIT 10000`, params2);
@@ -159,6 +172,7 @@ router.get('/audit-logs/verify', can('audit.view'), wrap(async (req, res) => {
 
 // ===================== Tham số hệ thống =====================
 
+// GET /admin/params — danh sách tham số, đánh dấu tham số nào đang có đề xuất thay đổi chờ duyệt
 router.get('/params', can('params.view'), wrap(async (req, res) => {
     const pending = await db.query(`SELECT payload->>'key' AS key, code FROM approvals WHERE type = 'param_change' AND status = 'pending'`);
     const map = Object.fromEntries(pending.rows.map((p) => [p.key, p.code]));

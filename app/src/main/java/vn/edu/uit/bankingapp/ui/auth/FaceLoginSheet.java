@@ -47,6 +47,7 @@ public class FaceLoginSheet {
         void onError(ApiError e);
     }
 
+    /** Mở bảng. Mọi việc nằm trong constructor, đóng bảng là tự dọn camera. */
     public static void show(AppCompatActivity activity, String refreshToken, Listener listener) {
         new FaceLoginSheet(activity, refreshToken, listener);
     }
@@ -58,6 +59,15 @@ public class FaceLoginSheet {
     private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
     private FaceCheck check;
 
+    /**
+     * Dựng bảng, bật camera trước và cho FaceCheck soi từng khung hình. Trình tự:
+     * 1. FaceCheck báo trạng thái ("Đưa mặt vào khung", "Hãy chớp mắt"...) qua onStatus.
+     * 2. Đủ điều kiện người thật thì onPassed chạy: đợi 0,5 giây cho mắt mở lại (ảnh đang nhắm mắt thì server so
+     * không khớp), lấy 1 khung hình từ PreviewView.
+     * 3. Gửi ảnh + refresh token lên POST /auth/face-login. Server so với ảnh mẫu rồi trả phiên mới hoặc lỗi; cả 2
+     * trường hợp đều đóng bảng và báo về màn Đăng nhập qua listener.
+     * Việc so khuôn mặt làm ở server, trên máy chỉ kiểm tra có phải người thật đang đứng trước camera không.
+     */
     private FaceLoginSheet(AppCompatActivity activity, String refreshToken, Listener listener) {
         this.activity = activity;
 
@@ -83,6 +93,8 @@ public class FaceLoginSheet {
         preview.setClipToOutline(true);
 
         view.findViewById(R.id.tvUsePassword).setOnClickListener(v -> dialog.dismiss());
+        // Đóng bảng (bấm ra ngoài, vuốt xuống, hoặc xong việc): tắt camera, dừng luồng phân tích ảnh, giải phóng
+        // ML Kit
         dialog.setOnDismissListener(d -> {
             handler.removeCallbacksAndMessages(null);
             if (provider != null) provider.unbindAll();
@@ -126,6 +138,12 @@ public class FaceLoginSheet {
         dialog.show();
     }
 
+    /**
+     * Gắn camera trước vào 2 đầu ra: Preview để người dùng thấy mặt mình, ImageAnalysis đưa từng khung hình cho
+     * FaceCheck. KEEP_ONLY_LATEST: ML Kit xử lý không kịp thì bỏ khung cũ, chỉ lấy khung mới nhất, để hình không
+     * bị trễ.
+     * Không mở được camera thì hiện lại hình minh hoạ.
+     */
     private void startCamera(PreviewView previewView, View placeholder) {
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(activity);
         future.addListener(() -> {

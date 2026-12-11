@@ -12,6 +12,10 @@ const db = require('../db');
 let account = null;
 let cachedToken = null; // { value, exp }
 
+/**
+ * Đọc khoá Firebase 1 lần rồi nhớ lại. account = null là chưa thử đọc, false là đã thử nhưng không có / hỏng (không
+ * thử lại nữa), còn lại là khoá đã đọc được.
+ */
 function load() {
     if (account !== null) return account;
     try {
@@ -25,6 +29,7 @@ function load() {
     return account;
 }
 
+/** Đã cấu hình Firebase chưa. */
 function isReady() {
     return !!load();
 }
@@ -85,7 +90,13 @@ async function sendToUser(userId, msg) {
     return sent;
 }
 
-/** Gửi các thông báo mới (bảng notifications) chưa đẩy. Chạy định kỳ vài giây/lần. */
+/**
+ * Gửi các thông báo mới (bảng notifications) chưa đẩy. server.js gọi 3 giây 1 lần.
+ * Nhờ cách này các chức năng khác không cần biết gì về Firebase: cứ notify.add() 1 dòng vào bảng notifications là vài
+ * giây sau máy khách tự nhận được thông báo đẩy.
+ * Đánh dấu pushed_at TRƯỚC khi gửi: nếu gửi lỗi thì chấp nhận mất 1 thông báo đẩy (trong app vẫn còn), còn hơn gửi
+ * lặp lại mãi 1 thông báo. Cờ busy để lượt quét sau không chồng lên lượt đang chạy dở.
+ */
 let busy = false;
 async function flush() {
     if (busy) return;

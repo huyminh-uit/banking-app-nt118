@@ -7,6 +7,7 @@ const RULES = [
     ['Nạp ĐT', ['nap dt', 'nap the', 'nap tien dien thoai']]
 ];
 
+/** Bỏ dấu + viết thường để so từ khoá: "Trà Sữa" → "tra sua". */
 function plain(s) {
     return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
         .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();

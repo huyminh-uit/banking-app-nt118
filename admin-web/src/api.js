@@ -1,7 +1,15 @@
-// Gọi API nhân viên: /api/v1/admin/... Token chỉ nằm trong sessionStorage (đóng tab là hết), không lưu lâu dài trên máy.
+/**
+ * Mọi lần web nội bộ gọi server đều đi qua file này (/api/v1/admin/...), các trang không tự gọi fetch.
+ * Token phiên làm việc chỉ nằm trong sessionStorage: đóng tab là mất, không lưu lâu dài trên máy, vì máy ở quầy giao
+ * dịch có thể nhiều người dùng chung.
+ */
 const BASE = '/api/v1/admin';
 const KEY = 'bapp_admin_token';
 
+/**
+ * Đọc / ghi token. Bọc try-catch vì vài trình duyệt ở chế độ riêng tư chặn sessionStorage; khi đó coi như chưa đăng
+ * nhập chứ không để trang trắng.
+ */
 export const auth = {
     get token() {
         try { return sessionStorage.getItem(KEY); } catch (e) { return null; }
@@ -11,6 +19,7 @@ export const auth = {
     }
 };
 
+/** Lỗi server trả về: status HTTP, mã lỗi để rẽ nhánh, và message tiếng Việt để hiện thẳng cho người dùng. */
 export class ApiError extends Error {
     constructor(status, code, message) {
         super(message);
@@ -19,16 +28,23 @@ export class ApiError extends Error {
     }
 }
 
+/**
+ * Hàm App đăng ký để được gọi khi phiên hết hạn (server trả 401): App sẽ xoá token và đưa về màn đăng nhập kèm lý do.
+ * Nhờ vậy từng trang không phải tự xử lý trường hợp hết phiên.
+ */
 let onExpired = () => {};
 export function setOnExpired(fn) { onExpired = fn; }
 
+/** Header chung, có kèm token nếu đã đăng nhập. */
 function headers(extra) {
     return { ...(auth.token ? { Authorization: 'Bearer ' + auth.token } : {}), ...extra };
 }
 
 /**
- * background: true cho các request trang tự gửi định kỳ (đếm việc chờ, hỏi tin nhắn mới) —
- * máy chủ không tính chúng là "có thao tác" nên phiên vẫn tự hết hạn khi người dùng rời máy.
+ * Gọi 1 API JSON. Thành công trả về dữ liệu, thất bại ném ApiError.
+ * Lỗi 401 ở API bất kỳ (trừ nhóm /auth/ của màn đăng nhập) nghĩa là phiên đã kết thúc → báo cho App qua onExpired.
+ * background: true cho các request trang tự gửi định kỳ (đếm việc chờ, hỏi tin nhắn mới). Server không tính chúng là
+ * "có thao tác", nên phiên vẫn tự hết hạn khi người dùng rời máy.
  */
 export async function api(path, { method = 'GET', body, background = false } = {}) {
     const res = await fetch(BASE + path, {

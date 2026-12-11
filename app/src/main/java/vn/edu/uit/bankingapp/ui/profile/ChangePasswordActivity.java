@@ -54,10 +54,14 @@ public class ChangePasswordActivity extends AppCompatActivity {
     private MaterialButton btnNext;
 
     private String verifyToken;
+    // faceToken server cấp sau bước quét mặt. null nếu tài khoản chưa eKYC (khi đó server không đòi)
+    private String faceToken;
 
     private final ActivityResultLauncher<Intent> face = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
-                if (r.getResultCode() == RESULT_OK) submit();
+                if (r.getResultCode() != RESULT_OK) return;
+                faceToken = FaceVerifyActivity.faceToken(r.getData());
+                submit();
             });
 
     private final ActivityResultLauncher<Intent> otp = registerForActivityResult(
@@ -67,6 +71,7 @@ public class ChangePasswordActivity extends AppCompatActivity {
                 face.launch(FaceVerifyActivity.intentPassword(this));
             });
 
+    /** Bước 1: nhập mật khẩu hiện tại và mật khẩu mới. Gõ tới đâu danh sách điều kiện đổi màu tới đó. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -94,10 +99,15 @@ public class ChangePasswordActivity extends AppCompatActivity {
         update();
     }
 
+    /** Chữ trong ô, không cắt khoảng trắng. */
     private String text(TextInputEditText e) {
         return e.getText() == null ? "" : e.getText().toString();
     }
 
+    /**
+     * Chấm lại 4 điều kiện của mật khẩu mới và bật nút Tiếp tục khi đạt hết + 2 ô nhập khớp nhau. Điều kiện thứ 4
+     * trên máy chỉ so được với mật khẩu hiện tại đang gõ.
+     */
     private boolean update() {
         String current = text(edtCurrent);
         String p = text(edtNew);
@@ -123,6 +133,10 @@ public class ChangePasswordActivity extends AppCompatActivity {
         return ok;
     }
 
+    /**
+     * Kiểm tra mật khẩu hiện tại với server TRƯỚC khi gửi OTP, để người gõ sai không phải đi hết OTP + quét mặt
+     * rồi mới biết.
+     */
     private void next() {
         if (!update()) return;
         btnNext.setEnabled(false);
@@ -136,10 +150,14 @@ public class ChangePasswordActivity extends AppCompatActivity {
         });
     }
 
-    /** Gửi mật khẩu mới lên backend (kèm verifyToken của bước OTP). */
+    /**
+     * Gửi mật khẩu mới lên backend, kèm verifyToken của bước OTP và faceToken của bước quét mặt. Server kiểm tra cả
+     * hai token; tài khoản đã eKYC mà thiếu faceToken thì bị từ chối (FACE_REQUIRED), nên không bỏ qua bước quét mặt
+     * bằng cách gọi thẳng API được.
+     */
     private void submit() {
         Api.call(this, Api.get().changePassword(
-                new Dto.ChangePasswordReq(verifyToken, text(edtCurrent), text(edtNew))), r -> done(r.otherDevicesLoggedOut), e -> {
+                new Dto.ChangePasswordReq(verifyToken, faceToken, text(edtCurrent), text(edtNew))), r -> done(r.otherDevicesLoggedOut), e -> {
             new MaterialAlertDialogBuilder(this)
                     .setTitle("Chưa đổi được mật khẩu")
                     .setMessage(e.message)
@@ -176,6 +194,7 @@ public class ChangePasswordActivity extends AppCompatActivity {
         return Character.toUpperCase(maker.charAt(0)) + maker.substring(1) + " " + model;
     }
 
+    /** 1 dòng điều kiện với chấm tròn xanh / xám (giống màn Đặt mật khẩu mới). */
     private void addRule(String text, boolean ok) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);

@@ -13,8 +13,12 @@ import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.model.LoanRequest;
 
 /**
- * Khoản vay (màn 71–82): 2 sản phẩm vay, cách tính lịch trả nợ và khoản vay đang có.
- * Hồ sơ vay, giải ngân, trả nợ xử lý trên server (API /loans); lịch trả nợ ở đây chỉ để xem trước.
+ * Khoản vay (màn 71–82). Gồm 3 phần:
+ * - 2 sản phẩm vay (tiêu dùng, kinh doanh) với lãi suất, kỳ hạn, hạn mức.
+ * - Công thức tính lịch trả nợ để người dùng xem trước lúc kéo thanh số tiền / chọn kỳ hạn.
+ * - Hồ sơ và khoản vay thật lấy từ server (API /loans).
+ * Lịch trả nợ tính ở đây CHỈ để xem trước. Lịch chính thức do server tính lúc giải ngân
+ * (backend/src/services/loanCalc.js, cùng công thức) và trả về trong Dto.Loan.
  */
 public final class Loans {
 
@@ -31,6 +35,7 @@ public final class Loans {
         public final long min, max, defaultAmount;
         public final int defaultTerm;   // vị trí trong terms
 
+        /** Chỉ dùng để khai báo 2 sản phẩm trong PRODUCTS. */
         Product(int type, String name, String longName, double rate, int[] terms,
                 long min, long max, long defaultAmount, int defaultTerm) {
             this.type = type;
@@ -61,12 +66,15 @@ public final class Loans {
     public static final long UNSECURED_MAX = 300_000_000L;
     /** Thế chấp sổ tiết kiệm được giảm lãi 1,5%/năm. */
     public static final double SAVINGS_DISCOUNT = 1.5;
+    /** Ngày trả nợ hằng tháng. */
     public static final int PAY_DAY = 15;
 
+    /** Lấy sản phẩm theo loại (CONSUMER / BUSINESS). */
     public static Product product(int type) {
         return PRODUCTS[type == BUSINESS ? 1 : 0];
     }
 
+    /** Viết lãi suất kiểu Việt Nam: 12 → "12%/năm", 10.5 → "10,5%/năm" (dấu phẩy thập phân). */
     public static String rateText(double rate) {
         String s = rate == Math.floor(rate) ? String.valueOf((long) rate)
                 : String.format(Locale.US, "%.1f", rate).replace('.', ',');
@@ -92,8 +100,13 @@ public final class Loans {
     }
 
     /**
-     * Dư nợ giảm dần: gốc chia đều, lãi tính trên dư nợ còn lại.
-     * Trả đều: mỗi kỳ trả cùng một số tiền (gốc + lãi).
+     * Lập lịch trả nợ từng kỳ. r là lãi suất 1 tháng (lãi năm / 12). Có 2 cách trả:
+     * - Dư nợ giảm dần (equal = false): gốc chia đều mỗi kỳ = số tiền vay / số tháng. Lãi kỳ nào tính trên dư nợ
+     * còn lại của kỳ đó, nên những kỳ đầu trả nhiều, càng về sau càng ít.
+     * - Trả đều (equal = true): mỗi kỳ trả đúng 1 số tiền pmt (xem payment()). Trong pmt, phần lãi = dư nợ × r,
+     * phần còn lại là gốc. Kỳ đầu chủ yếu là lãi, càng về sau phần gốc càng lớn.
+     * Giữ balance và principal ở dạng số thực, chỉ làm tròn khi ghi vào từng dòng. Làm tròn sớm thì sai số cộng
+     * dồn qua mấy chục kỳ.
      */
     public static List<Row> schedule(long amount, int months, double ratePerYear, boolean equal, Calendar first) {
         List<Row> rows = new ArrayList<>();
@@ -117,12 +130,17 @@ public final class Loans {
         return rows;
     }
 
-    /** Số tiền trả mỗi kỳ khi trả đều. */
+    /**
+     * Số tiền trả mỗi kỳ khi trả đều, theo công thức niên kim: pmt = P × r / (1 − (1 + r)^(−n)), với P là tiền
+     * vay, r là lãi 1 tháng, n là số tháng.
+     * Ví dụ vay 50 triệu, 12 tháng, 12%/năm (r = 1%): mỗi tháng trả khoảng 4.442.000đ.
+     */
     public static double payment(long amount, int months, double ratePerYear) {
         double r = ratePerYear / 100 / 12;
         return amount * r / (1 - Math.pow(1 + r, -months));
     }
 
+    /** Tổng lãi phải trả của cả khoản vay. */
     public static long totalInterest(List<Row> rows) {
         long sum = 0;
         for (Row row : rows) sum += row.interest;
@@ -145,15 +163,23 @@ public final class Loans {
         });
     }
 
+    /** Bản sao danh sách hồ sơ + khoản vay, mới nhất trước. */
     public static List<Dto.Loan> list() {
         return new ArrayList<>(LIST);
     }
 
+    /** Khoản vay kinh doanh hay tiêu dùng. */
     public static boolean isBusiness(Dto.Loan l) {
         return "business".equals(l.product);
     }
 
-    /** Gửi hồ sơ vay; verifyToken là mã OTP ký hợp đồng (purpose "confirm"). */
+    /**
+     * Gửi hồ sơ vay. LoanRequest là dữ liệu app gom dần qua các màn (số tiền → thu nhập / thông tin kinh doanh →
+     * xác nhận), ở đây đổi sang đúng tên trường server cần.
+     * verifyToken lấy từ màn OTP ký hợp đồng. documentIds là giấy tờ chứng minh thu nhập đã tải lên, server bắt
+     * buộc phải có.
+     * Vay kinh doanh thì thu nhập để xét duyệt chính là doanh thu tháng.
+     */
     public static void submit(Activity a, LoanRequest req, String verifyToken, Api.Ok<Dto.Loan> ok, Api.Fail fail) {
         Dto.LoanReq b = new Dto.LoanReq();
         b.product = req.type == BUSINESS ? "business" : "consumer";
@@ -162,6 +188,7 @@ public final class Loans {
         b.method = req.equalPayment ? "equal" : "declining";
         b.purpose = req.purpose;
         b.verifyToken = verifyToken;
+        b.documentIds = req.documentIds;
         if (req.type == BUSINESS) {
             b.collateral = req.collateral == 1 ? "savings" : req.collateral == 2 ? "realestate" : "none";
             b.business = new Dto.Business();
@@ -180,11 +207,15 @@ public final class Loans {
         }, fail);
     }
 
+    /** Tải chi tiết 1 khoản vay theo mã hồ sơ (có cả lịch trả nợ chính thức). */
     public static void load(Activity a, String code, Api.Ok<Dto.Loan> ok) {
         Api.call(a, Api.get().loan(code), ok, e -> Toast.makeText(a, e.message, Toast.LENGTH_LONG).show());
     }
 
-    /** Trả kỳ tiếp theo (pay = true) hoặc tất toán trước hạn. Xong thì cập nhật số dư. */
+    /**
+     * Trả kỳ tiếp theo (settle = false) hoặc tất toán toàn bộ trước hạn (settle = true). Tiền trừ từ tài khoản
+     * thanh toán nên xong thì tải lại số dư.
+     */
     public static void pay(Activity a, String code, boolean settle, String pinToken, Api.Ok<Dto.Loan> ok) {
         Dto.PinTokenReq body = new Dto.PinTokenReq(pinToken);
         Api.call(a, settle ? Api.get().settleLoan(code, body) : Api.get().payLoan(code, body), l -> {
@@ -193,15 +224,18 @@ public final class Loans {
         }, e -> Toast.makeText(a, e.message, Toast.LENGTH_LONG).show());
     }
 
+    /** Bật / tắt tự động trích nợ: tới hạn kỳ nào server tự trừ tiền kỳ đó, tài khoản không đủ số dư thì gửi thông báo nhắc. */
     public static void setAutoDebit(Activity a, String code, boolean on, Api.Ok<Dto.Loan> ok, Api.Fail fail) {
         Api.call(a, Api.get().setAutoDebit(code, new Dto.AutoDebitReq(on)), ok, fail);
     }
 
+    /** Huỷ hồ sơ đang chờ thẩm định. */
     public static void cancel(Activity a, String code, Api.Ok<Dto.Loan> ok) {
         Api.call(a, Api.get().cancelLoan(code, new Dto.Ok()), ok,
                 e -> Toast.makeText(a, e.message, Toast.LENGTH_LONG).show());
     }
 
+    /** Đổi trạng thái của server sang chữ hiện cho người dùng. */
     public static String statusText(Dto.Loan l) {
         switch (l.status == null ? "" : l.status) {
             case "pending": return "Đang thẩm định";
@@ -229,6 +263,7 @@ public final class Loans {
         return ymd.substring(8, 10) + "/" + ymd.substring(5, 7) + "/" + ymd.substring(0, 4);
     }
 
+    /** Xoá dữ liệu khi đăng xuất. */
     public static void clear() {
         LIST.clear();
     }

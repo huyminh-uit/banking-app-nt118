@@ -1,3 +1,13 @@
+/**
+ * Xác thực khuôn mặt, gồm 2 nhóm API:
+ * - POST /face/verify (đã đăng nhập): trước giao dịch trên 10 triệu và trước khi đổi mật khẩu. Khớp thì trả faceToken
+ * (5 phút, dùng 1 lần) để gửi kèm lệnh chuyển tiền / lệnh đổi mật khẩu.
+ * - POST /auth/face-login (chưa đăng nhập): đăng nhập bằng khuôn mặt trên máy đã từng đăng nhập.
+ * App chỉ chụp 1 ảnh rồi gửi lên. Việc so khớp làm hoàn toàn ở server, so với khuôn mặt mẫu lấy từ ảnh chân dung lúc
+ * eKYC, nên app không thể tự báo "đã khớp".
+ * Kiểm tra người thật (nhìn thẳng, chớp mắt) thì làm ở app bằng ML Kit; server không kiểm tra được ảnh gửi lên có
+ * phải chụp lại từ ảnh khác hay không.
+ */
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const db = require('../db');
@@ -9,6 +19,7 @@ const { bad, forbidden, unauthorized, ApiError } = require('../utils/errors');
 const { requireAuth } = require('../middleware/auth');
 const { wrap } = require('../middleware/error');
 
+// Mỗi IP tối đa 30 lần thử khuôn mặt trong 15 phút, chặn việc thử hàng loạt ảnh
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false,
     message: { error: { code: 'TOO_MANY_REQUESTS', message: 'Bạn thử xác thực khuôn mặt quá nhiều lần, vui lòng đợi ít phút' } } });
 
@@ -19,11 +30,14 @@ setInterval(() => {
     for (const [k, exp] of used) if (exp < now) used.delete(k);
 }, 60 * 1000).unref();
 
-/** Dùng faceToken cho 1 giao dịch (ném lỗi nếu thiếu / sai / đã dùng). */
-function consume(user, token) {
+/**
+ * Dùng faceToken cho 1 thao tác (ném lỗi nếu thiếu / sai / của người khác / đã dùng). Hai nơi gọi: chuyển tiền trên
+ * 10 triệu (routes/transfers.js) và đổi mật khẩu (routes/me.js); message là câu báo lỗi riêng của từng nơi.
+ */
+function consume(user, token, message = 'Giao dịch trên 10 triệu cần xác thực khuôn mặt') {
     const p = token && verify(token, 'face');
     if (!p || p.uid !== String(user.id) || used.has(p.jti)) {
-        throw forbidden('FACE_REQUIRED', 'Giao dịch trên 10 triệu cần xác thực khuôn mặt');
+        throw forbidden('FACE_REQUIRED', message);
     }
     used.set(p.jti, p.exp * 1000);
 }
@@ -59,7 +73,7 @@ async function match(user, d) {
     return { distance, enrolled: false };
 }
 
-// ----- Đã đăng nhập: xác thực khuôn mặt trước giao dịch lớn -----
+// ----- Đã đăng nhập: xác thực khuôn mặt trước giao dịch lớn / đổi mật khẩu -----
 const router = express.Router();
 router.use(requireAuth);
 

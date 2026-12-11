@@ -11,6 +11,12 @@ let ready = null;
 let faceapi = null;
 let tf = null;
 
+/**
+ * Nạp TensorFlow (bản WASM) và 3 model: tìm khuôn mặt, tìm 68 điểm mốc, tính vector nhận dạng. Mất vài giây nên
+ * server.js gọi sẵn lúc khởi động.
+ * ready giữ Promise của lần nạp đầu: nhiều request tới cùng lúc vẫn chỉ nạp 1 lần và cùng chờ 1 kết quả. Nạp lỗi thì
+ * xoá ready để lần sau thử lại.
+ */
 function init() {
     if (!ready) {
         ready = (async () => {
@@ -39,6 +45,10 @@ function toTensor(buf) {
     return tf.tensor3d(img.data, [img.height, img.width, 3], 'int32');
 }
 
+/**
+ * Tìm khuôn mặt rõ nhất trong ảnh JPEG và trả về vector 128 số của nó, hoặc null nếu không thấy mặt nào (độ tin cậy
+ * dưới 0,5). Tensor phải dispose() sau khi dùng, không thì rò bộ nhớ theo từng ảnh.
+ */
 async function descriptor(buf) {
     await init();
     const t = toTensor(buf);
@@ -51,6 +61,10 @@ async function descriptor(buf) {
     }
 }
 
+/**
+ * Khoảng cách Euclid giữa 2 vector khuôn mặt: căn của tổng bình phương hiệu từng phần tử. Cùng 1 người thường ra dưới
+ * 0,5; 2 người khác nhau thường trên 0,6.
+ */
 function distance(a, b) {
     let s = 0;
     for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2;

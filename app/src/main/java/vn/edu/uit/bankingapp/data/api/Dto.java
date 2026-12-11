@@ -5,7 +5,15 @@ import java.util.List;
 
 import vn.edu.uit.bankingapp.data.model.Transaction;
 
-/** Dữ liệu gửi lên / nhận về từ API (tên trường trùng với JSON). */
+/**
+ * Các lớp dữ liệu gửi lên / nhận về từ API. Gson tự đổi qua lại giữa JSON và các lớp này theo TÊN TRƯỜNG, nên tên
+ * trường ở đây phải viết y hệt tên trong JSON của server; sai 1 chữ là trường đó nhận null / 0 mà không báo lỗi
+ * gì.
+ * Quy ước đặt tên: dữ liệu gửi lên thường là lớp kết thúc bằng Req (có constructor cho gọn), các lớp còn lại đa số
+ * là dữ liệu server trả về.
+ * Trường kiểu Long / Integer / Boolean (viết hoa) là trường có thể vắng mặt: để null thì Gson không gửi trường đó
+ * lên.
+ */
 public final class Dto {
 
     private Dto() {}
@@ -128,10 +136,11 @@ public final class Dto {
     }
 
     public static class ChangePasswordReq {
-        public String verifyToken, currentPassword, newPassword;
+        public String verifyToken, faceToken, currentPassword, newPassword;
 
-        public ChangePasswordReq(String verifyToken, String currentPassword, String newPassword) {
+        public ChangePasswordReq(String verifyToken, String faceToken, String currentPassword, String newPassword) {
             this.verifyToken = verifyToken;
+            this.faceToken = faceToken;
             this.currentPassword = currentPassword;
             this.newPassword = newPassword;
         }
@@ -156,9 +165,16 @@ public final class Dto {
 
     public static class PinTokenReq {
         public String pinToken;
+        /** Thanh toán bằng thẻ tín dụng thay vì tài khoản (null = trừ tài khoản thanh toán). */
+        public Long cardId;
 
         public PinTokenReq(String pinToken) {
             this.pinToken = pinToken;
+        }
+
+        public PinTokenReq(String pinToken, Long cardId) {
+            this.pinToken = pinToken;
+            this.cardId = cardId;
         }
     }
 
@@ -287,9 +303,27 @@ public final class Dto {
     }
 
     public static class BillPayRes {
-        public Transaction transaction;
+        public Transaction transaction;      // null khi trả bằng thẻ tín dụng
+        public CardTx cardTransaction;
         public Bill bill;
         public long balance;
+    }
+
+    /** Đăng ký tự động thanh toán hoá đơn của 1 mã khách hàng. */
+    public static class Autopay {
+        public String service, serviceName, customerCode, lastResult, lastRunAt;
+        public boolean enabled;
+    }
+
+    public static class AutopayReq {
+        public String service, customerCode;
+        public boolean enabled;
+
+        public AutopayReq(String service, String customerCode, boolean enabled) {
+            this.service = service;
+            this.customerCode = customerCode;
+            this.enabled = enabled;
+        }
     }
 
     public static class RecentPhone {
@@ -299,16 +333,19 @@ public final class Dto {
     public static class TopupReq {
         public String phone, pinToken;
         public long amount;
+        public Long cardId;
 
-        public TopupReq(String phone, long amount, String pinToken) {
+        public TopupReq(String phone, long amount, String pinToken, Long cardId) {
             this.phone = phone;
             this.amount = amount;
             this.pinToken = pinToken;
+            this.cardId = cardId;
         }
     }
 
     public static class TopupRes {
-        public Transaction transaction;
+        public Transaction transaction;      // null khi trả bằng thẻ tín dụng
+        public CardTx cardTransaction;
         public long balance, faceValue, price, discount;
         public String phone, carrier;
     }
@@ -318,7 +355,8 @@ public final class Dto {
         public String code, status, openedAt, maturityAt, closedAt;
         public int months;
         public double rate;
-        public long amount, expectedInterest, payoutNow;
+        public long amount, expectedInterest, payoutNow, interestPaid;
+        public int monthsPaid, renewals;
         public boolean monthlyInterest, autoRenew;
     }
 
@@ -364,6 +402,33 @@ public final class Dto {
         public String product, name, numberMasked, last4, expiry, status, lockedBy, createdAt;
         public boolean credit, physical, online, atm, contactless, hasPin;
         public long creditLimit, creditUsed, creditAvailable;
+    }
+
+    /** Giao dịch thẻ tín dụng: purchase (chi tiêu) | payment (trả nợ) | interest (lãi) | fee (phí chậm trả). */
+    public static class CardTx {
+        public long id, amount, balanceAfter, creditAvailable;
+        public String code, kind, merchant, note, createdAt, last4;
+    }
+
+    public static class CardStatement {
+        public long id, opening, spending, payments, charges, balance, minDue, paid, remaining, minRemaining;
+        public String periodFrom, periodTo, dueDate, status;   // due | partial | paid | overdue | closed
+    }
+
+    public static class CreditSummary {
+        public long cardId, limit, used, available, unbilled;
+        public String last4, nextClosing, nextDue;
+        public double apr, minRate;
+        public int closingDay, dueDay;
+        public CardStatement statement;      // sao kê gần nhất, null nếu chưa có
+        public List<CardStatement> statements;
+        public List<CardTx> transactions;
+    }
+
+    public static class RepayRes {
+        public Transaction transaction;
+        public long balance;
+        public CreditSummary credit;
     }
 
     public static class CreditApplication {
@@ -412,6 +477,59 @@ public final class Dto {
     public static class CreditReq {
         public long income, requestedLimit;
         public String incomeSource, job;
+        public List<Long> documentIds;
+    }
+
+    /** Giấy tờ đã tải lên máy chủ (sao kê lương, hợp đồng lao động...). */
+    public static class Document implements Serializable {
+        public long id, size;
+        public String kind, kindName, name, mime, createdAt;
+    }
+
+    // ---------- Trợ lý AI ----------
+    public static class AssistantTurn {
+        public String role, text;   // role: "user" | "bot"
+
+        public AssistantTurn(String role, String text) {
+            this.role = role;
+            this.text = text;
+        }
+    }
+
+    public static class AssistantReq {
+        public String message;
+        public List<AssistantTurn> history;
+
+        public AssistantReq(String message, List<AssistantTurn> history) {
+            this.message = message;
+            this.history = history;
+        }
+    }
+
+    public static class AssistantAction {
+        public String key, label;
+    }
+
+    public static class AssistantRes {
+        public long id;
+        public String answer, source;   // source: openrouter | gemini | rules
+        public List<AssistantAction> actions;
+    }
+
+    public static class AssistantFeedback {
+        public long id;
+        public boolean helpful;
+
+        public AssistantFeedback(long id, boolean helpful) {
+            this.id = id;
+            this.helpful = helpful;
+        }
+    }
+
+    // ---------- Ưu đãi ----------
+    public static class Promotion implements Serializable {
+        public long id;
+        public String code, title, summary, body, category, categoryName, startsOn, endsOn, status;
     }
 
     public static class CreditRes {
@@ -452,6 +570,7 @@ public final class Dto {
         public long amount, income;
         public int months;
         public Business business;
+        public List<Long> documentIds;
     }
 
     public static class AutoDebitReq {
@@ -493,6 +612,7 @@ public final class Dto {
     public static class WalletUpdateReq {
         public Long dailyLimit;
         public Boolean enabled;
+        public String pinToken;
     }
 
     public static class AmountPinReq {

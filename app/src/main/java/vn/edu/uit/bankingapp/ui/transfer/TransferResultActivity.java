@@ -26,12 +26,17 @@ import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Receipts;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 24 / 95: chuyển tiền thành công. */
+/**
+ * Màn 24 / 95: chuyển tiền thành công. Hiện biên nhận từ giao dịch server vừa trả về (mã giao dịch, số dư sau giao
+ * dịch) và cho lưu người nhận vào danh bạ.
+ * Chuyển thất bại thì không vào màn này mà vào ResultActivity.
+ */
 public class TransferResultActivity extends AppCompatActivity {
 
     private static final String EXTRA_REQ = "req";
     private static final String EXTRA_TX = "tx";
 
+    /** req là thông tin người dùng đã nhập, tx là giao dịch server ghi nhận. */
     public static Intent intent(Context c, TransferRequest req, Transaction tx) {
         return new Intent(c, TransferResultActivity.class).putExtra(EXTRA_REQ, req).putExtra(EXTRA_TX, tx);
     }
@@ -41,6 +46,13 @@ public class TransferResultActivity extends AppCompatActivity {
     private MaterialSwitch swSave;
     private boolean saved = false;
 
+    /**
+     * Hiện biên nhận và gắn các nút. Ô "Lưu người nhận" chỉ hiện khi người này chưa có trong danh bạ (phải hỏi
+     * server nên ban đầu ẩn).
+     * Việc lưu danh bạ không làm ngay lúc gạt công tắc mà đợi tới khi rời màn (saveIfNeeded), vì người dùng có thể
+     * gạt bật rồi lại tắt. Có 3 lối rời màn: nút Chuyển tiếp, nút Về trang chủ và phím Back, cả 3 đều phải gọi
+     * saveIfNeeded.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -115,7 +127,10 @@ public class TransferResultActivity extends AppCompatActivity {
         });
     }
 
-    /** Bật "Lưu người nhận" thì thêm vào danh bạ (màn 21). */
+    /**
+     * Thêm người nhận vào danh bạ nếu công tắc đang bật. Gọi API không gắn với màn hình (màn này sắp đóng), và
+     * dùng ApplicationContext cho Toast vì lúc có kết quả thì Activity đã bị huỷ.
+     */
     private void saveIfNeeded() {
         if (saved || cardSave.getVisibility() != View.VISIBLE || !swSave.isChecked()) return;
         saved = true;

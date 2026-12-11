@@ -50,6 +50,10 @@ public class ChatActivity extends AppCompatActivity {
     private static final Pattern TX = Pattern.compile("^Nhờ kiểm tra giao dịch (\\S+):");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    /**
+     * Id các tin đã vẽ lên màn. Một tin có thể tới 2 đường (kết quả gửi của chính mình, và lần hỏi tin mới ngay
+     * sau đó), có tập này để không vẽ trùng.
+     */
     private final Set<Long> shown = new HashSet<>();
     private final Runnable poll = this::load;
     private ChatUi chat;
@@ -69,6 +73,7 @@ public class ChatActivity extends AppCompatActivity {
                 if (uri != null) sendImage(uri);
             });
 
+    /** Dựng khung chat: các câu hỏi nhanh, ô nhập, nút gửi, nút đính kèm giao dịch và gửi ảnh. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -109,6 +114,7 @@ public class ChatActivity extends AppCompatActivity {
                 .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build()));
     }
 
+    /** Màn hiện lên: đánh dấu đang xem chat và bắt đầu vòng hỏi tin mới. */
     @Override
     protected void onResume() {
         super.onResume();
@@ -116,6 +122,9 @@ public class ChatActivity extends AppCompatActivity {
         load();
     }
 
+    /**
+     * Rời màn: dừng vòng hỏi và huỷ request đang bay, không thì app cứ gọi server 4 giây 1 lần dù không ai xem.
+     */
     @Override
     protected void onPause() {
         visible = false;
@@ -144,6 +153,11 @@ public class ChatActivity extends AppCompatActivity {
         }, e -> handler.postDelayed(poll, POLL_MS * 2));
     }
 
+    /**
+     * Vẽ 1 tin nhắn theo người gửi: hệ thống (dòng xám giữa màn), nhân viên (bên trái), mình (bên phải, có thể là
+     * ảnh hoặc thẻ giao dịch đính kèm). Sang ngày mới thì chèn 1 dòng ngày.
+     * Ảnh không nằm trong danh sách tin nhắn mà phải tải riêng theo id, nên vẽ ô trống trước rồi đổ ảnh vào sau.
+     */
     private void show(Dto.ChatMessage m) {
         if (!shown.add(m.id)) return;
         lastId = Math.max(lastId, m.id);
@@ -176,6 +190,10 @@ public class ChatActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Tin "Nhờ kiểm tra giao dịch <mã>: ..." là tin đính kèm giao dịch. Tìm lại giao dịch đó trong danh sách gần
+     * đây để vẽ thành thẻ giao dịch; không tìm thấy thì hiện như tin chữ bình thường.
+     */
     private Transaction findTransaction(String body) {
         Matcher mt = TX.matcher(body == null ? "" : body);
         if (!mt.find()) return null;
@@ -183,6 +201,10 @@ public class ChatActivity extends AppCompatActivity {
         return null;
     }
 
+    /**
+     * Gửi tin chữ. Xoá ô nhập ngay cho mượt; nếu gửi lỗi thì trả lại nội dung vào ô (khi người dùng chưa gõ gì
+     * mới) để khỏi phải gõ lại.
+     */
     private void send(String raw) {
         String text = raw.trim();
         if (text.isEmpty()) return;
@@ -193,6 +215,10 @@ public class ChatActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Gửi ảnh: thu nhỏ còn 1280px ở luồng phụ rồi tải lên. Gửi xong vẽ ảnh từ file trên máy luôn, khỏi tải lại từ
+     * server.
+     */
     private void sendImage(Uri uri) {
         Toast.makeText(this, "Đang gửi ảnh…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
@@ -235,6 +261,7 @@ public class ChatActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Huỷ mọi lệnh hẹn giờ còn lại. */
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);

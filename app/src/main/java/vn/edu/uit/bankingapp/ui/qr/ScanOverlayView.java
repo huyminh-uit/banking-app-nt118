@@ -20,6 +20,7 @@ public class ScanOverlayView extends View {
     private float lineProgress = 0f;
     private ValueAnimator anim;
 
+    /** Chuẩn bị bút vẽ: nền tối, 4 góc cam bo đầu, vạch quét hồng. */
     public ScanOverlayView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
         d = getResources().getDisplayMetrics().density;
@@ -35,6 +36,10 @@ public class ScanOverlayView extends View {
         line.setColor(Color.parseColor("#FF4D6D"));
     }
 
+    /**
+     * View vừa được gắn lên màn hình: chạy hoạt ảnh vạch quét. lineProgress đi từ 0 → 1 rồi ngược lại mãi mãi, mỗi
+     * lần đổi thì vẽ lại.
+     */
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -49,12 +54,17 @@ public class ScanOverlayView extends View {
         anim.start();
     }
 
+    /** Rời màn hình thì dừng hoạt ảnh, không thì nó chạy ngầm mãi. */
     @Override
     protected void onDetachedFromWindow() {
         if (anim != null) anim.cancel();
         super.onDetachedFromWindow();
     }
 
+    /**
+     * Vẽ khung quét vuông rộng 68% màn hình, tâm ở 40% chiều cao: 4 hình chữ nhật tối bao quanh, 8 đoạn thẳng làm
+     * 4 góc, và vạch quét ở vị trí theo lineProgress.
+     */
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);

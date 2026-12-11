@@ -42,6 +42,16 @@ import vn.edu.uit.bankingapp.ui.support.Support;
 import vn.edu.uit.bankingapp.ui.support.TermsActivity;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 
+/**
+ * Màn đăng nhập. Có 3 cách vào:
+ * 1. SĐT + mật khẩu: POST /auth/login, server trả access token + refresh token.
+ * 2. Vân tay: Android xác nhận đúng vân tay của chủ máy, sau đó app dùng refresh token đang cất trên máy để xin
+ * phiên mới (quickLogin). Server không hề nhận vân tay.
+ * 3. Khuôn mặt: chụp ảnh gửi server so với ảnh đã đăng ký (FaceLoginSheet), cũng cần refresh token cất trên máy để
+ * biết là tài khoản nào.
+ * Vì cách 2 và 3 dựa vào refresh token cũ nên máy mới, hoặc máy vừa bị đăng xuất từ xa, bắt buộc phải đăng nhập
+ * bằng mật khẩu 1 lần trước (needPassword).
+ */
 public class LoginActivity extends AppCompatActivity {
 
     /** Mở từ ApiClient khi phiên đăng nhập hết hạn / bị thu hồi. */
@@ -60,6 +70,10 @@ public class LoginActivity extends AppCompatActivity {
                 else toast("Cần quyền camera để đăng nhập bằng khuôn mặt");
             });
 
+    /**
+     * Dựng màn hình và gắn các nút. Nếu bị đá về đây do hết phiên (EXTRA_EXPIRED) thì hiện hộp thoại giải thích,
+     * chỉ hiện 1 lần chứ không hiện lại khi xoay màn hình.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -127,6 +141,10 @@ public class LoginActivity extends AppCompatActivity {
         if (phone != null) edtPassword.requestFocus();
     }
 
+    /**
+     * "Đăng nhập tài khoản khác": quên hẳn người dùng cũ trên máy này. Báo server thu hồi phiên cũ (không cần chờ
+     * kết quả), xoá token và dữ liệu đã lưu rồi để trống ô SĐT.
+     */
     private void switchAccount() {
         new NoticeDialog(this, R.drawable.ic_users, R.color.primary, R.color.primary_soft,
                 "Đăng nhập tài khoản khác?",
@@ -143,6 +161,10 @@ public class LoginActivity extends AppCompatActivity {
                 .show();
     }
 
+    /**
+     * Đăng nhập bằng mật khẩu. Kiểm tra sơ ở máy (đủ 10 số, có nhập mật khẩu) rồi mới gọi server. Gửi kèm tên máy
+     * để server ghi vào danh sách "Thiết bị đang đăng nhập".
+     */
     private void login() {
         String phone = edtPhone.getText() == null ? "" : edtPhone.getText().toString().replaceAll("\\D", "");
         String password = edtPassword.getText() == null ? "" : edtPassword.getText().toString();
@@ -172,11 +194,17 @@ public class LoginActivity extends AppCompatActivity {
         });
     }
 
+    /** Khoá nút trong lúc chờ server, tránh bấm 2 lần thành 2 lần đăng nhập. */
     private void setLoading(boolean loading) {
         btnLogin.setEnabled(!loading);
         btnLogin.setText(loading ? "Đang đăng nhập…" : "Đăng nhập");
     }
 
+    /**
+     * Đăng nhập xong: cất token, nhớ SĐT + tên cho lần sau, lưu thông tin tài khoản. BalanceWatcher.reset để lấy
+     * số dư hiện tại làm mốc, không thì lần hỏi đầu tiên sẽ báo nhầm "biến động số dư" so với mốc của tài khoản
+     * trước.
+     */
     private void onLoggedIn(Dto.Session s) {
         TokenStore.save(s.accessToken, s.refreshToken);
         TokenStore.remember(s.user.phone, s.user.fullName);
@@ -185,6 +213,10 @@ public class LoginActivity extends AppCompatActivity {
         goMain();
     }
 
+    /**
+     * Sai mật khẩu thì báo ngay dưới ô mật khẩu. Bị khoá (sai 5 lần, hoặc ngân hàng khoá tài khoản) thì hiện hộp
+     * thoại có lối sang Quên mật khẩu. Lỗi khác (mất mạng...) thì toast.
+     */
     private void showLoginError(ApiError e) {
         if (e.is("WRONG_CREDENTIALS")) {
             tilPassword.setError(e.message);
@@ -201,8 +233,10 @@ public class LoginActivity extends AppCompatActivity {
     }
 
     /**
-     * Đăng nhập nhanh sau khi xác thực vân tay / khuôn mặt:
-     * dùng refresh token của lần đăng nhập bằng mật khẩu trước đó trên máy này.
+     * Đăng nhập nhanh sau khi vân tay đã khớp: đổi refresh token đang cất trên máy lấy cặp token mới (POST
+     * /auth/refresh), rồi tải thông tin tài khoản.
+     * Server từ chối (token bị thu hồi do đổi mật khẩu, đăng xuất từ xa, quá 30 ngày) thì xoá token và yêu cầu
+     * nhập mật khẩu. Riêng lỗi mạng thì giữ nguyên token để thử lại được.
      */
     private void quickLogin() {
         String refresh = TokenStore.refresh();
@@ -228,6 +262,10 @@ public class LoginActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Mở bảng chụp khuôn mặt. Ảnh khớp thì server trả phiên mới qua onSession. Không khớp thì cho thử lại hoặc
+     * quay về dùng mật khẩu.
+     */
     private void faceLogin() {
         String refresh = TokenStore.refresh();
         if (refresh == null) {
@@ -262,6 +300,9 @@ public class LoginActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Trên máy không còn refresh token dùng được nên vân tay / khuôn mặt không có gì để đổi lấy phiên mới.
+     */
     private void needPassword() {
         new NoticeDialog(this, R.drawable.ic_lock, R.color.warning, R.color.warning_soft,
                 "Cần đăng nhập bằng mật khẩu",
@@ -271,12 +312,17 @@ public class LoginActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Vào màn chính và đóng màn đăng nhập (bấm Back ở màn chính sẽ thoát app chứ không quay lại đây). */
     private void goMain() {
         startActivity(new Intent(this, MainActivity.class));
         finish();
     }
 
-    /** Màn 06: đăng nhập vân tay bằng BiometricPrompt của Android. */
+    /**
+     * Màn 06: đăng nhập vân tay bằng BiometricPrompt của Android. Kiểm tra lần lượt: người dùng có tắt tính năng
+     * trong Cài đặt của app không, trên máy còn phiên không, máy có cảm biến và đã cài vân tay chưa. Chỉ nhận vân
+     * tay mức STRONG. Người dùng tự bấm huỷ thì im lặng, lỗi khác mới báo.
+     */
     private void loginFingerprint() {
         if (!AppSettings.get(this, AppSettings.KEY_FINGERPRINT, true)) {
             showDisabled("vân tay");
@@ -327,7 +373,7 @@ public class LoginActivity extends AppCompatActivity {
                 .build());
     }
 
-    /** Màn 92: đăng nhập bằng khuôn mặt. */
+    /** Màn 92: đăng nhập bằng khuôn mặt. Kiểm tra giống vân tay rồi xin quyền camera nếu chưa có. */
     private void loginFace() {
         if (!AppSettings.get(this, AppSettings.KEY_FACE_ID, true)) {
             showDisabled("khuôn mặt");
@@ -345,6 +391,7 @@ public class LoginActivity extends AppCompatActivity {
         }
     }
 
+    /** Người dùng đã tắt đăng nhập vân tay / khuôn mặt trong phần Bảo mật của app. */
     private void showDisabled(String what) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Đăng nhập bằng " + what + " đang tắt")
@@ -353,10 +400,12 @@ public class LoginActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
+    /** Đổi dp sang pixel. */
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density);
     }

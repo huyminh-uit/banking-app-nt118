@@ -25,10 +25,12 @@ import vn.edu.uit.bankingapp.utils.Ui;
 /** Màn 71: trang Vay – sản phẩm vay và khoản vay của tôi. */
 public class LoansActivity extends AppCompatActivity {
 
+    /** Mở trang Vay. */
     public static void open(Context c) {
         c.startActivity(new Intent(c, LoansActivity.class));
     }
 
+    /** Phần trên: 2 sản phẩm vay cố định. Phần "khoản vay của tôi" tải ở onResume. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -44,12 +46,14 @@ public class LoansActivity extends AppCompatActivity {
                 "Đến 1 tỷ · lãi từ 10,5%/năm · cho hộ kinh doanh", Loans.BUSINESS);
     }
 
+    /** Tải lại danh sách hồ sơ + khoản vay (vừa gửi hồ sơ mới, vừa trả nợ...). */
     @Override
     protected void onResume() {
         super.onResume();
         Loans.refresh(this, this::buildMyLoans);
     }
 
+    /** 1 dòng sản phẩm vay, bấm vào mở màn giới thiệu + tính thử. */
     private void addProduct(LinearLayout parent, int icon, int color, int soft, String title, String sub, int type) {
         View row = getLayoutInflater().inflate(R.layout.item_account_row, parent, false);
         row.findViewById(R.id.iconBox).setBackgroundTintList(Ui.tint(this, soft));
@@ -66,6 +70,14 @@ public class LoansActivity extends AppCompatActivity {
         parent.addView(row);
     }
 
+    /**
+     * Danh sách hồ sơ và khoản vay của mình, mỗi trạng thái hiện một kiểu:
+     * - Đang vay: dư nợ, kỳ tiếp theo (đỏ nếu quá hạn), thanh tiến độ; bấm vào mở chi tiết.
+     * - Chờ thẩm định / bị từ chối: số tiền đề nghị và trạng thái; bấm vào xem hồ sơ (có lý do từ chối, có nút huỷ
+     * hồ sơ).
+     * - Đã tất toán: bấm vào vẫn xem lại được chi tiết.
+     * Hồ sơ đã huỷ thì không hiện.
+     */
     private void buildMyLoans() {
         LinearLayout list = findViewById(R.id.myLoans);
         list.removeAllViews();

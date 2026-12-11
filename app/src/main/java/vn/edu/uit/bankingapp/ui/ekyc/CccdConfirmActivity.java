@@ -41,7 +41,13 @@ import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Images;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 15: xem lại / sửa thông tin đọc từ CCCD, chụp ảnh chân dung rồi gửi hồ sơ cho ngân hàng duyệt. */
+/**
+ * Màn 15: bước cuối của eKYC. Người dùng xem lại / sửa thông tin đọc từ CCCD, chụp 2 mặt thẻ, rồi chụp ảnh chân
+ * dung và gửi cả hồ sơ lên server.
+ * Thứ tự khi bấm Gửi: kiểm tra thông tin (submit) → mở màn quét khuôn mặt để chụp chân dung (FaceVerifyActivity ở
+ * chế độ selfie) → nén 3 ảnh (upload) → gửi multipart lên POST /me/ekyc (send) → sang màn trạng thái hồ sơ.
+ * Hồ sơ gửi xong ở trạng thái chờ duyệt, nhân viên duyệt trên web nội bộ.
+ */
 public class CccdConfirmActivity extends AppCompatActivity {
 
     private static final String EXTRA_INFO = "info";
@@ -83,6 +89,10 @@ public class CccdConfirmActivity extends AppCompatActivity {
                 }
             });
 
+    /**
+     * info khác null là đi từ màn quét QR (hiện băng xanh "đã đọc từ mã QR"), null là người dùng chọn nhập tay
+     * (băng hướng dẫn).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -116,6 +126,9 @@ public class CccdConfirmActivity extends AppCompatActivity {
         findViewById(R.id.btnSubmit).setOnClickListener(v -> submit());
     }
 
+    /**
+     * Vẽ lại 6 dòng thông tin. Mỗi dòng nhận 1 hàm setter để biết sửa xong thì ghi vào trường nào của info.
+     */
     private void render() {
         fields.removeAllViews();
         addField("Số CCCD", info.id, InputType.TYPE_CLASS_NUMBER, 12, s -> info.id = s);
@@ -135,6 +148,10 @@ public class CccdConfirmActivity extends AppCompatActivity {
         void set(String value);
     }
 
+    /**
+     * 1 dòng thông tin, bấm vào (hoặc bấm cây bút) thì mở hộp thoại sửa. Lưu xong gọi render() vẽ lại cả danh sách
+     * cho đơn giản.
+     */
     private void addField(String label, String value, int inputType, int maxLength, Setter setter) {
         View row = getLayoutInflater().inflate(R.layout.item_cccd_field, fields, false);
         ((TextView) row.findViewById(R.id.tvLabel)).setText(label);
@@ -169,6 +186,10 @@ public class CccdConfirmActivity extends AppCompatActivity {
         fields.addView(row);
     }
 
+    /**
+     * Kiểm tra định dạng từng trường và đủ 2 ảnh thẻ. Hợp lệ thì mới sang chụp chân dung, tránh bắt người dùng
+     * quét mặt xong mới báo thiếu thông tin.
+     */
     private void submit() {
         String error = null;
         if (!info.id.matches("\\d{12}")) error = "Số CCCD phải gồm 12 chữ số";
@@ -210,6 +231,11 @@ public class CccdConfirmActivity extends AppCompatActivity {
         }).start();
     }
 
+    /**
+     * Gửi form multipart: 6 trường chữ + 3 ảnh. Thành công thì lưu trạng thái eKYC mới và giờ gửi (để màn trạng
+     * thái hiện "đã gửi lúc...").
+     * Lỗi NO_FACE là server không tìm thấy khuôn mặt trong ảnh chân dung: xoá ảnh đó để lần bấm Gửi sau chụp lại.
+     */
     private void send(byte[] front, byte[] back, byte[] selfie, MaterialButton btn) {
         Map<String, RequestBody> f = new HashMap<>();
         f.put("idNumber", Images.text(info.id));

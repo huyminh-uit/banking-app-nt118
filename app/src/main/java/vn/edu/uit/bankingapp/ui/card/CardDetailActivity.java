@@ -32,9 +32,17 @@ import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 70: chi tiết thẻ, khoá/mở thẻ và các quyền thanh toán, đổi PIN thẻ, báo mất thẻ. */
+/**
+ * Màn 70: chi tiết 1 thẻ. Từ đây làm được: xem đủ số thẻ, khoá / mở khoá, bật tắt thanh toán online / ATM / không
+ * chạm, đổi PIN thẻ, báo mất, cấp lại thẻ, và (với thẻ tín dụng) vào màn dư nợ.
+ * Quy tắc xác thực: thao tác làm thẻ AN TOÀN HƠN (khoá thẻ, tắt 1 quyền) thì làm ngay không hỏi gì, còn thao tác
+ * MỞ RA hoặc không hoàn lại được (mở khoá, xem số thẻ, đổi PIN, báo mất, cấp lại) đều phải nhập PIN giao dịch
+ * trước.
+ * Trạng thái thẻ nằm ở server, màn này chỉ gửi yêu cầu rồi vẽ lại theo kết quả.
+ */
 public class CardDetailActivity extends AppCompatActivity {
 
+    /** key là loại thẻ (napas / visa / platinum). */
     public static void open(Context c, String key) {
         c.startActivity(new Intent(c, CardDetailActivity.class).putExtra(CardProductActivity.EXTRA_KEY, key));
     }
@@ -47,8 +55,10 @@ public class CardDetailActivity extends AppCompatActivity {
     private TextView tvNumber;
     private ImageButton btnEye;
     private boolean full = false;
+    /** Đang tự gạt công tắc về vị trí cũ bằng code, bỏ qua sự kiện để không gọi server lần nữa. */
     private boolean reverting = false;
 
+    /** Vẽ ngay bằng dữ liệu thẻ đang nhớ, onResume sẽ tải lại. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -69,6 +79,7 @@ public class CardDetailActivity extends AppCompatActivity {
         render();
     }
 
+    /** Tải lại trạng thái thẻ mỗi lần màn hiện lên. Thẻ không còn (đã bị đóng) thì đóng màn. */
     @Override
     protected void onResume() {
         super.onResume();
@@ -84,6 +95,10 @@ public class CardDetailActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Các dòng thông tin cố định của thẻ. Thẻ tín dụng hiện hạn mức và dư nợ, thẻ ghi nợ hiện hạn mức thanh toán
+     * ngày.
+     */
     private void bindRows() {
         LinearLayout rows = findViewById(R.id.rows);
         rows.removeAllViews();
@@ -93,6 +108,7 @@ public class CardDetailActivity extends AppCompatActivity {
         Ui.addRow(getLayoutInflater(), rows, "Tài khoản liên kết", AccountStore.accountDisplay());
         if (type.credit && card != null) {
             Ui.addRow(getLayoutInflater(), rows, "Hạn mức tín dụng", Format.money(card.creditLimit) + " VND");
+            Ui.addRow(getLayoutInflater(), rows, "Dư nợ hiện tại", Format.money(card.creditUsed) + " VND");
             Ui.addRow(getLayoutInflater(), rows, "Còn được chi tiêu", Format.money(card.creditAvailable) + " VND");
         } else {
             Ui.addRow(getLayoutInflater(), rows, "Hạn mức thanh toán", Format.money(Cards.DEBIT_DAILY_LIMIT) + " VND/ngày");
@@ -118,6 +134,12 @@ public class CardDetailActivity extends AppCompatActivity {
 
         LinearLayout menu = findViewById(R.id.menu);
         menu.removeAllViews();
+        Dto.Card current = Cards.card(type.key);
+        if (type.credit && current != null) {
+            // Dư nợ, sao kê, giao dịch thẻ và trả nợ: vẫn dùng được kể cả khi thẻ đang khoá / đã báo mất
+            addMenu(menu, R.drawable.ic_wallet, R.color.success, R.color.success_soft, "Dư nợ, sao kê và thanh toán thẻ",
+                    R.color.text_primary, () -> CardCreditActivity.open(this, current.id));
+        }
         addMenu(menu, R.drawable.ic_lock, R.color.primary, R.color.primary_soft, "Đổi mã PIN thẻ",
                 R.color.text_primary, lost ? null : this::changePin);
         addMenu(menu, R.drawable.ic_alert, R.color.danger, R.color.danger_soft,
@@ -128,6 +150,10 @@ public class CardDetailActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 1 dòng công tắc cài đặt thẻ. disabled: thẻ đang khoá / đã báo mất thì các quyền bên dưới mờ đi, không gạt
+     * được.
+     */
     private void addSwitch(LinearLayout parent, String title, String sub, String setting, boolean disabled) {
         View row = getLayoutInflater().inflate(R.layout.item_setting_switch, parent, false);
         row.findViewById(R.id.iconBox).setVisibility(View.GONE);
@@ -148,6 +174,13 @@ public class CardDetailActivity extends AppCompatActivity {
         parent.addView(row);
     }
 
+    /**
+     * Người dùng gạt 1 công tắc.
+     * Riêng MỞ KHOÁ thẻ: gạt công tắc xong chưa được mở ngay mà phải nhập PIN. Nên trả công tắc về "đang khoá"
+     * trước (setSilently), hỏi PIN, đúng thì gọi server và render() mới vẽ lại thành "đã mở". Nếu thẻ do ngân hàng
+     * khoá thì không cho mở.
+     * Các công tắc còn lại gọi server luôn; server báo lỗi thì render() để công tắc quay về đúng trạng thái thật.
+     */
     private void onToggle(MaterialSwitch sw, String setting, String title, boolean on) {
         if (reverting) return;
         // Mở khoá thẻ cần nhập PIN
@@ -187,12 +220,14 @@ public class CardDetailActivity extends AppCompatActivity {
         });
     }
 
+    /** Đổi vị trí công tắc mà không kích hoạt onToggle. */
     private void setSilently(MaterialSwitch sw, boolean checked) {
         reverting = true;
         sw.setChecked(checked);
         reverting = false;
     }
 
+    /** 1 dòng menu có biểu tượng. action = null thì dòng mờ đi và không bấm được. */
     private void addMenu(LinearLayout parent, int icon, int color, int soft, String title, int textColor,
                          Runnable action) {
         View row = getLayoutInflater().inflate(R.layout.item_menu_row, parent, false);
@@ -254,7 +289,13 @@ public class CardDetailActivity extends AppCompatActivity {
         });
     }
 
-    /** first == null: nhập PIN mới; khác null: nhập lại để xác nhận. */
+    /**
+     * Hộp thoại nhập PIN thẻ mới, gọi 2 lần: lần đầu first = null (nhập mới), lần hai truyền PIN vừa nhập vào
+     * first để so khớp.
+     * Nút "Tiếp tục / Lưu" được gắn sự kiện sau khi show() chứ không truyền qua setPositiveButton, vì cách mặc
+     * định sẽ tự đóng hộp thoại kể cả khi nhập sai, không kịp hiện lỗi dưới ô nhập.
+     * Chặn PIN dễ đoán: 4 số giống nhau hoặc 4 số tăng liên tiếp.
+     */
     private void askNewPin(String first, String pinToken) {
         View view = getLayoutInflater().inflate(R.layout.dialog_input, null);
         TextInputLayout til = view.findViewById(R.id.til);
@@ -295,6 +336,10 @@ public class CardDetailActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Báo mất thẻ: hỏi lại cho chắc (không hoàn tác được), rồi nhập PIN. Thẻ bị khoá vĩnh viễn, sau đó hiện thêm
+     * mục "Cấp lại thẻ mới".
+     */
     private void reportLost() {
         new NoticeDialog(this, R.drawable.ic_alert, R.color.danger, R.color.danger_soft, "Báo mất thẻ?",
                 "Thẻ sẽ bị khoá vĩnh viễn và không mở lại được. Sau đó bạn có thể yêu cầu cấp lại thẻ mới ngay trên app.")
@@ -344,10 +389,12 @@ public class CardDetailActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
+    /** Huỷ hẹn giờ tự ẩn số thẻ. */
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);

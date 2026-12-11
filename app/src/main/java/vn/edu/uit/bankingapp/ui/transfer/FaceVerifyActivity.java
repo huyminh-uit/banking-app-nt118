@@ -39,9 +39,13 @@ import vn.edu.uit.bankingapp.utils.Images;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
- * Màn 94: xác thực khuôn mặt cho giao dịch trên 10 triệu.
- * Dùng camera trước + ML Kit kiểm tra người thật (1 khuôn mặt, nhìn thẳng, chớp mắt), sau đó chụp 1 ảnh
- * gửi server so với khuôn mặt mẫu (ảnh chân dung lúc eKYC). Khớp thì server cấp faceToken dùng cho giao dịch.
+ * Màn 94: quét khuôn mặt. Một màn dùng cho 3 việc, phân biệt bằng extra lúc mở:
+ * - intent(req): chuyển tiền trên 10 triệu → trả về faceToken;
+ * - intentPassword(): bước cuối khi đổi mật khẩu → trả về faceToken (hoặc chỉ RESULT_OK nếu tài khoản chưa eKYC);
+ * - intentSelfie(): chụp ảnh chân dung cho hồ sơ eKYC → trả về đường dẫn file ảnh, không gọi server.
+ * Việc kiểm tra gồm 2 lớp. Lớp 1 chạy trên máy (FaceCheck + ML Kit): phải có đúng 1 khuôn mặt, nhìn thẳng, giữ yên
+ * và chớp mắt, để chặn việc giơ ảnh chụp trước camera. Lớp 2 ở server: ảnh vừa chụp được so với ảnh chân dung lúc
+ * eKYC, khớp mới cấp faceToken. App không tự quyết định "khớp hay không".
  */
 public class FaceVerifyActivity extends AppCompatActivity {
 
@@ -51,6 +55,7 @@ public class FaceVerifyActivity extends AppCompatActivity {
     private static final String EXTRA_TOKEN = "faceToken";
     public static final String EXTRA_PATH = "path";
 
+    /** Mở để xác thực cho 1 lệnh chuyển tiền (req chỉ dùng để hiện số tiền và người nhận lên màn hình). */
     public static Intent intent(Context c, TransferRequest req) {
         return new Intent(c, FaceVerifyActivity.class).putExtra(EXTRA_REQ, req);
     }
@@ -74,18 +79,24 @@ public class FaceVerifyActivity extends AppCompatActivity {
     private View ivPlaceholder, stepFaceBar;
     private FaceRingView ringView;
     private TextView tvStatus;
+    /** Luồng riêng để phân tích từng khung hình, không làm giật giao diện. */
     private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
     private FaceCheck check;
     private ProcessCameraProvider provider;
     private final Runnable timeout = this::onTimeout;
     private static final long TIMEOUT_MS = 40_000;
 
+    /** Kết quả xin quyền camera: cho thì bắt đầu, từ chối thì giải thích vì sao cần và cho xin lại. */
     private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
                 if (granted) begin();
                 else askPermissionAgain();
             });
 
+    /**
+     * Đổi chữ hướng dẫn theo việc đang làm (chuyển tiền / đổi mật khẩu / eKYC), cắt khung camera thành hình oval
+     * rồi xin quyền camera nếu chưa có.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -142,6 +153,10 @@ public class FaceVerifyActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Bắt đầu quét. FaceCheck báo tiến độ qua onStatus (chữ hướng dẫn + vòng tròn tiến độ) và gọi onPassed khi đã
+     * qua đủ các bước nhìn thẳng, giữ yên, chớp mắt. Đặt luôn hẹn giờ 40 giây.
+     */
     private void begin() {
         check = new FaceCheck(new FaceCheck.Listener() {
             @Override
@@ -164,6 +179,10 @@ public class FaceVerifyActivity extends AppCompatActivity {
         tvStatus.postDelayed(timeout, TIMEOUT_MS);
     }
 
+    /**
+     * Mở camera trước với 2 đầu ra: Preview để người dùng thấy mặt mình và ImageAnalysis đưa khung hình cho
+     * FaceCheck. KEEP_ONLY_LATEST: máy xử lý không kịp thì bỏ khung cũ, luôn phân tích khung mới nhất.
+     */
     private void startCamera() {
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(this);
         future.addListener(() -> {
@@ -185,7 +204,12 @@ public class FaceVerifyActivity extends AppCompatActivity {
         }, ContextCompat.getMainExecutor(this));
     }
 
-    /** Lấy khung hình hiện tại của camera, eKYC thì lưu file, còn lại gửi server đối chiếu. */
+    /**
+     * Chụp ngay khung hình đang hiển thị (không chụp ảnh riêng để khỏi lệch với lúc vừa kiểm tra người thật), thu
+     * nhỏ còn cạnh dài 720px rồi:
+     * - eKYC: lưu vào thư mục cache và trả đường dẫn cho màn gọi;
+     * - còn lại: gửi POST /face/verify, khớp thì trả faceToken cho màn gọi.
+     */
     private void capture() {
         Bitmap frame = previewView.getBitmap();
         if (provider != null) provider.unbindAll();
@@ -220,6 +244,9 @@ public class FaceVerifyActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Không khớp hoặc lỗi chụp: cho thử lại (tạo lại cả màn để camera và FaceCheck bắt đầu từ đầu) hoặc huỷ.
+     */
     private void failed(String message) {
         stepFaceBar.setBackgroundTintList(Ui.tint(this, R.color.danger));
         tvStatus.setText(message);
@@ -250,6 +277,7 @@ public class FaceVerifyActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Người dùng từ chối quyền camera. */
     private void askPermissionAgain() {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Cần quyền camera")
@@ -263,6 +291,7 @@ public class FaceVerifyActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Tắt hẹn giờ, nhả camera, dừng luồng phân tích và đóng bộ nhận diện của ML Kit để không rò bộ nhớ. */
     @Override
     protected void onDestroy() {
         tvStatus.removeCallbacks(timeout);

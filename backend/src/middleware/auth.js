@@ -1,8 +1,16 @@
+/**
+ * Kiểm tra đăng nhập cho API của khách hàng (app Android). API của nhân viên dùng cơ chế riêng ở admin/staffAuth.js.
+ */
 const db = require('../db');
 const { verify } = require('../utils/tokens');
 const { unauthorized, forbidden } = require('../utils/errors');
 
-/** Bắt buộc có access token hợp lệ và phiên còn hoạt động. Gắn req.user, req.sessionId. */
+/**
+ * Bắt buộc có access token hợp lệ VÀ phiên còn hoạt động. Gắn req.user (dòng users), req.sessionId.
+ * Token JWT tự nó chỉ chứng minh "đã từng đăng nhập". Phải tra thêm bảng sessions thì đăng xuất, đổi mật khẩu, đăng
+ * xuất từ xa mới có tác dụng ngay, không phải đợi token hết 15 phút. Đổi lại mỗi request tốn thêm 1 câu SQL.
+ * Mã SESSION_REVOKED khác UNAUTHORIZED: app thấy mã này thì biết phiên đã bị thu hồi, khỏi thử đổi token.
+ */
 async function requireAuth(req, res, next) {
     try {
         const h = req.headers.authorization || '';

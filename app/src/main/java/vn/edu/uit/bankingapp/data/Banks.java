@@ -60,6 +60,9 @@ public final class Banks {
         return null;
     }
 
+    /**
+     * Tìm ngân hàng theo mã (VCB, MB...). Mã null hoặc mã lạ thì coi là chuyển nội bộ để màn hình không bị null.
+     */
     public static Bank find(String code) {
         if (code == null || code.equals(INTERNAL_CODE)) return INTERNAL;
         for (Bank b : OTHERS) if (b.code.equals(code)) return b;

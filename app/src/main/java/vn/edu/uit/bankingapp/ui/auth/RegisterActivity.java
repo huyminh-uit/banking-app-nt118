@@ -28,7 +28,12 @@ import vn.edu.uit.bankingapp.ui.ekyc.EkycGuideActivity;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 07: mở tài khoản. Bước 1 thông tin → bước 2 OTP (màn 08) → bước 3 tạo PIN (màn 09). */
+/**
+ * Màn 07: mở tài khoản. Đi qua 3 màn nhưng chỉ gọi API mở tài khoản đúng 1 lần ở cuối:
+ * bước 1 nhập thông tin (màn này) → bước 2 OTP gửi về email (màn 08) → bước 3 tạo PIN (màn 09) → quay lại đây gửi
+ * cả hồ sơ + verifyToken + PIN lên POST /auth/register.
+ * Làm vậy để nếu người dùng bỏ giữa chừng thì server chưa tạo ra tài khoản dở dang nào.
+ */
 public class RegisterActivity extends AppCompatActivity {
 
     private TextInputLayout tilName, tilPhone, tilEmail, tilPassword, tilConfirm;
@@ -51,6 +56,10 @@ public class RegisterActivity extends AppCompatActivity {
                 createPin.launch(CreatePinActivity.createIntent(this));
             });
 
+    /**
+     * Lấy các ô nhập. verifyToken được khôi phục nếu màn bị dựng lại trong lúc đang ở màn OTP / tạo PIN (xoay máy,
+     * hệ thống thu hồi bộ nhớ), không thì quay về sẽ mất token và phải làm lại OTP.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -75,16 +84,23 @@ public class RegisterActivity extends AppCompatActivity {
         findViewById(R.id.btnContinue).setOnClickListener(v -> submit());
     }
 
+    /** Giữ verifyToken qua lần dựng lại màn. */
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("verifyToken", verifyToken);
     }
 
+    /** Chữ trong ô nhập, đã cắt khoảng trắng 2 đầu. */
     private String text(TextInputEditText e) {
         return e.getText() == null ? "" : e.getText().toString().trim();
     }
 
+    /**
+     * Bấm Tiếp tục ở bước 1: kiểm tra từng ô, ô nào sai thì báo lỗi ngay dưới ô đó (dùng &= để kiểm hết các ô chứ
+     * không dừng ở ô sai đầu tiên). Hợp lệ và đã tick điều khoản thì sang OTP.
+     * Trùng SĐT / email thì server báo ngay ở bước gửi OTP, màn OTP sẽ hiện lỗi đó.
+     */
     private void submit() {
         String name = text(edtName);
         String phone = Ui.digits(text(edtPhone));
@@ -108,6 +124,10 @@ public class RegisterActivity extends AppCompatActivity {
         otp.launch(OtpActivity.register(this, email, phone));
     }
 
+    /**
+     * Bước cuối: gửi hồ sơ lên server. Thành công thì server trả luôn phiên đăng nhập, nên lưu token và thông tin
+     * tài khoản y như lúc đăng nhập rồi hiện hộp thoại chúc mừng.
+     */
     private void submitRegister(String pin) {
         if (verifyToken == null || pin == null) return;
         Dto.RegisterReq req = new Dto.RegisterReq();
@@ -137,11 +157,13 @@ public class RegisterActivity extends AppCompatActivity {
         });
     }
 
+    /** Gắn / gỡ lỗi cho 1 ô và trả lại kết quả để cộng dồn. */
     private boolean check(TextInputLayout til, boolean valid, String error) {
         til.setError(valid ? null : error);
         return valid;
     }
 
+    /** Báo số tài khoản mới và mời làm eKYC luôn. */
     private void showDone(Dto.Session s) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Mở tài khoản thành công")
@@ -155,6 +177,10 @@ public class RegisterActivity extends AppCompatActivity {
                 .show();
     }
 
+    /**
+     * Vào màn chính và xoá hết các màn đăng ký / đăng nhập phía sau (CLEAR_TASK). Nếu chọn xác thực ngay thì mở
+     * màn hướng dẫn eKYC đè lên trên, bấm Back sẽ về Trang chủ.
+     */
     private void openMain(boolean ekyc) {
         Intent main = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);

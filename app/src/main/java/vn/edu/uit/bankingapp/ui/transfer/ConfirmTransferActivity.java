@@ -32,22 +32,42 @@ import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.MoneyWords;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 22 / 93: xác nhận giao dịch → nhập PIN (màn 23) → (trên 10 triệu) xác thực khuôn mặt (màn 94). */
+/**
+ * Màn 22 / 93: xác nhận giao dịch. Đây là màn duy nhất thật sự gửi lệnh chuyển tiền (POST /transfers).
+ * Thứ tự: bấm Xác nhận → nhập PIN (PinSheet, màn 23) → nếu trên 10 triệu thì quét khuôn mặt (FaceVerifyActivity,
+ * màn 94) → submit().
+ * Màn TransferActivity trước đó chỉ thu thập thông tin vào TransferRequest rồi mở màn này; chưa có gì bị trừ cho
+ * tới khi server trả 201.
+ */
 public class ConfirmTransferActivity extends AppCompatActivity {
 
     private static final String EXTRA_REQ = "req";
 
+    /** Các màn khác mở màn này qua hàm intent() để khỏi phải nhớ tên extra. */
     public static Intent intent(Context c, TransferRequest req) {
         return new Intent(c, ConfirmTransferActivity.class).putExtra(EXTRA_REQ, req);
     }
 
     private TransferRequest req;
     private boolean needFace;
+    /**
+     * Vé "đã nhập đúng PIN" do server cấp (hạn 5 phút, dùng 1 lần). App không bao giờ gửi mã PIN kèm lệnh chuyển
+     * tiền, chỉ gửi vé này.
+     */
     private String pinToken;
+    /** Vé "đã khớp khuôn mặt" do server cấp sau khi so ảnh với ảnh eKYC. Chỉ có khi chuyển trên 10 triệu. */
     private String faceToken;
+    /**
+     * Mã duy nhất cho lần xác nhận này. Gửi lại lệnh với cùng mã thì server trả về giao dịch cũ chứ không tạo giao
+     * dịch mới, nhờ vậy mất mạng rồi bấm Thử lại không bị trừ tiền 2 lần.
+     */
     private String idempotencyKey;
     private MaterialButton btnConfirm;
 
+    /**
+     * Nhận kết quả từ màn quét khuôn mặt. Quét đạt thì gửi lệnh luôn (PIN đã nhập trước đó), người dùng bỏ ngang
+     * thì ở lại màn này và không có gì được gửi.
+     */
     private final ActivityResultLauncher<Intent> faceVerify = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK) {
@@ -60,6 +80,10 @@ public class ConfirmTransferActivity extends AppCompatActivity {
                 }
             });
 
+    /**
+     * Hiện lại toàn bộ thông tin lệnh chuyển cho người dùng soát lần cuối (số tiền bằng số và bằng chữ, người
+     * nhận, phí, nội dung) và chuẩn bị mã chống gửi trùng cho lệnh này.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -74,6 +98,8 @@ public class ConfirmTransferActivity extends AppCompatActivity {
             return;
         }
         needFace = req.amount > TransferActivity.FACE_LIMIT;
+        // Xoay màn hình thì Activity bị tạo lại: phải lấy lại đúng mã cũ, nếu tạo mã mới thì mất tác dụng chống
+        // trừ tiền 2 lần
         idempotencyKey = savedInstanceState != null ? savedInstanceState.getString("idem") : null;
         if (idempotencyKey == null) idempotencyKey = UUID.randomUUID().toString();
         Banks.Bank bank = Banks.find(req.bankCode);
@@ -120,18 +146,24 @@ public class ConfirmTransferActivity extends AppCompatActivity {
         btnConfirm.setOnClickListener(v -> askPin());
     }
 
+    /** Giữ idempotencyKey qua lần xoay màn hình (xem chỗ đọc lại trong onCreate). */
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("idem", idempotencyKey);
     }
 
+    /**
+     * Mở bảng nhập PIN. Đúng PIN mới đi tiếp; sai 3 lần thì server khoá giao dịch 30 phút, khi đó báo cho người
+     * dùng và đóng luôn màn xác nhận.
+     */
     private void askPin() {
         String sub = "Xác nhận chuyển " + Format.money(req.amount) + " VND đến " + req.receiverName;
         PinSheet.show(this, sub, new PinSheet.Listener() {
             @Override
             public void onSuccess(String pinToken) {
                 ConfirmTransferActivity.this.pinToken = pinToken;
+                // Đã quét mặt đạt rồi (trường hợp server đòi nhập lại PIN) thì không bắt quét lại
                 if (needFace && !req.faceVerified) {
                     faceVerify.launch(FaceVerifyActivity.intent(ConfirmTransferActivity.this, req));
                 } else {
@@ -151,7 +183,13 @@ public class ConfirmTransferActivity extends AppCompatActivity {
         });
     }
 
-    /** Gửi lệnh chuyển tiền lên backend. Cùng 1 màn xác nhận dùng chung 1 idempotencyKey nên bấm lại không bị trừ 2 lần. */
+    /**
+     * Gửi lệnh chuyển tiền. Thành công: cập nhật số dư trên máy bằng con số server trả về rồi sang màn biên lai.
+     * Thất bại chia 4 loại:
+     * - mất mạng: KHÔNG biết server đã nhận lệnh hay chưa, nên chỉ cho Thử lại với đúng idempotencyKey cũ;
+     * - PIN_REQUIRED / FACE_REQUIRED: vé hết hạn hoặc đã dùng, mở lại bước tương ứng;
+     * - còn lại (không đủ số dư, vượt hạn mức, tài khoản khoá...): sang màn thất bại, tiền chưa bị trừ.
+     */
     private void submit() {
         Dto.TransferReq body = new Dto.TransferReq();
         body.bankCode = req.bankCode;
@@ -189,12 +227,16 @@ public class ConfirmTransferActivity extends AppCompatActivity {
         });
     }
 
+    /** Khoá nút trong lúc chờ server để không bấm được 2 lần. */
     private void setBusy(boolean busy) {
         btnConfirm.setEnabled(!busy);
         btnConfirm.setText(busy ? "Đang chuyển tiền…" : (needFace ? "Tiếp tục xác thực khuôn mặt" : "Xác nhận"));
     }
 
-    /** Màn 25: chuyển tiền thất bại (tiền chưa bị trừ). */
+    /**
+     * Màn 25: chuyển tiền thất bại. Dùng màn kết quả chung (ResultActivity); nút "Thử lại" mở lại TransferActivity
+     * với thông tin đã nhập (s.retry).
+     */
     private void fail(String code, String reason) {
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.success = false;

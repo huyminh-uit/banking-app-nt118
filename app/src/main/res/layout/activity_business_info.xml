@@ -182,9 +182,9 @@
                 style="@style/BankInfoBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:backgroundTint="@color/ai_soft"
-                android:drawableStart="@drawable/ic_sparkle"
-                android:drawableTint="@color/ai"
+                android:backgroundTint="@color/info_soft"
+                android:drawableStart="@drawable/ic_info"
+                android:drawableTint="@color/info"
                 android:text="" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

@@ -12,33 +12,46 @@ import retrofit2.Callback;
 import retrofit2.Response;
 
 /**
- * Gọi API bất đồng bộ, kết quả trả về trên luồng giao diện.
- * Màn hình đã đóng thì bỏ qua kết quả (tránh crash khi cập nhật view đã huỷ).
+ * Cách gọi API thống nhất cho cả app:
+ * Api.call(this, Api.get().tenApi(...), ketQua -> { thành công }, loi -> { thất bại });
+ * - Request chạy ở luồng nền, 2 hàm xử lý kết quả luôn chạy trên luồng giao diện nên được đụng vào view thoải mái.
+ * - Tham số đầu là màn đang gọi (Activity hoặc Fragment). Nếu người dùng đã thoát màn trước khi server trả lời thì
+ * kết quả bị bỏ qua, tránh crash vì cập nhật view đã huỷ.
+ * - loi luôn là ApiError: có code (mã lỗi của backend, so bằng e.is("...")) và message (câu tiếng Việt hiện được
+ * ngay cho người dùng).
  */
 public final class Api {
 
+    /** Hàm xử lý khi thành công, data là body JSON đã đổi sang lớp trong Dto. */
     public interface Ok<T> {
         void run(T data);
     }
 
+    /** Hàm xử lý khi thất bại (server báo lỗi hoặc mất mạng). */
     public interface Fail {
         void run(ApiError e);
     }
 
+    /** Màn gọi còn sống không, kiểm tra ngay trước khi trả kết quả. */
     private interface Alive {
         boolean check();
     }
 
     private Api() {}
 
+    /** Viết tắt của ApiClient.api(). */
     public static ApiService get() {
         return ApiClient.api();
     }
 
+    /** Gọi từ Activity. */
     public static <T> void call(Activity a, Call<T> call, Ok<T> ok, Fail fail) {
         enqueue(call, () -> !a.isFinishing() && !a.isDestroyed(), ok, fail);
     }
 
+    /**
+     * Gọi từ Fragment (4 tab của MainActivity). Fragment bị gỡ khỏi màn hình hoặc view đã huỷ thì bỏ kết quả.
+     */
     public static <T> void call(Fragment f, Call<T> call, Ok<T> ok, Fail fail) {
         enqueue(call, () -> f.isAdded() && f.getView() != null, ok, fail);
     }
@@ -53,12 +66,16 @@ public final class Api {
         enqueue(call, () -> false, null, null);
     }
 
-    /** Lỗi thì hiện Toast câu thông báo của backend. */
+    /** Viết tắt cho trường hợp lỗi chỉ cần hiện Toast: Api.call(this, ..., ok, Api.toast(this)). */
     public static Fail toast(Context c) {
         Context app = c.getApplicationContext();
         return e -> Toast.makeText(app, e.message, Toast.LENGTH_LONG).show();
     }
 
+    /**
+     * Phần chung của các hàm call. onResponse: server có trả lời (2xx là thành công, còn lại đọc lỗi bằng parse).
+     * onFailure: không tới được server (mất mạng, quá thời gian chờ).
+     */
     private static <T> void enqueue(Call<T> call, Alive alive, Ok<T> ok, Fail fail) {
         call.enqueue(new Callback<T>() {
             @Override
@@ -79,6 +96,10 @@ public final class Api {
         });
     }
 
+    /**
+     * Đọc lỗi backend trả về dạng {"error": {"code", "message", ...}}. Nếu phản hồi không phải JSON (ví dụ Nginx
+     * trả 502 khi backend đang khởi động lại) thì tự đặt câu thông báo.
+     */
     static ApiError parse(Response<?> r) {
         try {
             if (r.errorBody() != null) {

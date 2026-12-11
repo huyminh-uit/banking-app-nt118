@@ -20,10 +20,15 @@ public class WalletTxActivity extends AppCompatActivity {
 
     private static final String EXTRA_TX = "tx";
 
+    /** Truyền nguyên giao dịch qua Intent (Wallets.Tx là Serializable), màn này không gọi server. */
     public static Intent intent(Context c, Wallets.Tx tx) {
         return new Intent(c, WalletTxActivity.class).putExtra(EXTRA_TX, tx);
     }
 
+    /**
+     * Hiện các dòng chi tiết. Dòng ghi chú cuối giải thích vì sao giao dịch không cần OTP, và cho biết ngày hôm đó
+     * đã dùng bao nhiêu trong hạn mức ví.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

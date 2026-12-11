@@ -3,8 +3,6 @@ package vn.edu.uit.bankingapp.ui.support;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -20,31 +18,53 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 import vn.edu.uit.bankingapp.R;
+import vn.edu.uit.bankingapp.data.AccountStore;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
+import vn.edu.uit.bankingapp.ui.SubScreenActivity;
+import vn.edu.uit.bankingapp.ui.account.SavingsActivity;
+import vn.edu.uit.bankingapp.ui.card.MyCardsActivity;
+import vn.edu.uit.bankingapp.ui.ekyc.EkycGuideActivity;
+import vn.edu.uit.bankingapp.ui.loan.LoansActivity;
+import vn.edu.uit.bankingapp.ui.payment.BillPaymentActivity;
+import vn.edu.uit.bankingapp.ui.payment.TopUpActivity;
+import vn.edu.uit.bankingapp.ui.profile.SecuritySettingsActivity;
+import vn.edu.uit.bankingapp.ui.promo.PromotionsActivity;
+import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
+import vn.edu.uit.bankingapp.ui.wallet.WalletsActivity;
 import vn.edu.uit.bankingapp.ui.profile.TransferLimitActivity;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
- * Màn 52: trợ lý AI trả lời câu hỏi thường gặp.
- * Trả lời theo bộ câu hỏi thường gặp của ngân hàng.
+ * Màn 52: trợ lý AI. Câu hỏi gửi lên máy chủ (POST /assistant/chat); máy chủ dùng mô hình ngôn ngữ cùng số liệu thật của khách
+ * để trả lời và gợi ý màn hình cần mở. Trợ lý không tự thực hiện giao dịch.
  */
 public class AssistantActivity extends AppCompatActivity {
 
     private static final String EXTRA_QUESTION = "question";
 
+    /** question khác null thì vào màn là hỏi luôn câu đó (mở từ Trung tâm hỗ trợ). */
     public static void open(Context c, String question) {
         Intent i = new Intent(c, AssistantActivity.class);
         if (question != null) i.putExtra(EXTRA_QUESTION, question);
         c.startActivity(i);
     }
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<Dto.AssistantTurn> history = new ArrayList<>();   // các lượt hỏi đáp gần nhất gửi kèm để trợ lý hiểu ngữ cảnh
+    private boolean waiting;
     private ChatUi chat;
     private EditText edtMessage;
     private ChipGroup quick;
 
+    /**
+     * Dùng lại layout của màn chat nhân viên, ẩn các nút không dùng (gọi điện, đính kèm, gửi ảnh) và đổi đầu trang
+     * sang kiểu trợ lý AI.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -86,82 +106,142 @@ public class AssistantActivity extends AppCompatActivity {
         });
 
         chat.system("Hôm nay, " + new SimpleDateFormat("dd/MM", Ui.VI).format(new Date()));
+        // Báo trước cho khách: nhân viên giám sát của ngân hàng có thể xem lại hội thoại này. Con số 90 ngày phải
+        // khớp RETENTION_DAYS trong backend/src/routes/assistant.js
+        chat.system("Nội dung trò chuyện được lưu tối đa 90 ngày để ngân hàng kiểm tra chất lượng trả lời.");
         String q = getIntent().getStringExtra(EXTRA_QUESTION);
         if (q != null && !q.isEmpty()) {
             ask(q);
         } else {
-            chat.bot("Chào Minh, mình là trợ lý AI của Banking App. Bạn cần hỗ trợ gì?");
-            suggest("Chuyển nhầm tiền thì phải làm sao?", "Chuyển tiền có mất phí không?");
+            chat.bot("Chào " + firstName() + ", mình là trợ lý AI của Banking App. Mình xem được số dư, hạn mức, hoá đơn, thẻ, "
+                    + "khoản vay của bạn để trả lời, nhưng không tự thực hiện giao dịch. Bạn cần hỗ trợ gì?");
+            suggest("Hôm nay mình còn hạn mức bao nhiêu?", "Mình có hoá đơn nào chưa trả?", "Chuyển nhầm tiền thì phải làm sao?");
         }
     }
 
+    /** "VƯƠNG HUY MINH" -> "Minh" */
+    private static String firstName() {
+        String[] words = AccountStore.ownerName().trim().split("\\s+");
+        String w = words[words.length - 1].toLowerCase(Ui.VI);
+        return w.isEmpty() ? "bạn" : w.substring(0, 1).toUpperCase(Ui.VI) + w.substring(1);
+    }
+
+    /** Gửi câu hỏi lên máy chủ (POST /assistant/chat). Máy chủ gom số liệu của khách rồi hỏi mô hình ngôn ngữ. */
     private void ask(String raw) {
         String q = raw.trim();
-        if (q.isEmpty()) return;
+        if (q.isEmpty() || waiting) return;
+        if (q.length() > 500) {
+            Toast.makeText(this, "Câu hỏi tối đa 500 ký tự", Toast.LENGTH_SHORT).show();
+            return;
+        }
         chat.user(q);
         edtMessage.setText("");
         quick.removeAllViews();
+        waiting = true;
 
         View typing = chat.typing();
-        handler.postDelayed(() -> {
+        Dto.AssistantReq body = new Dto.AssistantReq(q, new ArrayList<>(history));
+        Api.call(this, Api.get().assistantChat(body), r -> {
+            waiting = false;
             chat.remove(typing);
-            answer(Ui.norm(q));
-        }, 1000);
+            chat.bot(r.answer);
+            remember("user", q);
+            remember("bot", r.answer);
+            showActions(r.actions);
+            feedback(r.id);
+        }, e -> {
+            waiting = false;
+            chat.remove(typing);
+            chat.bot(e.is("TOO_MANY_QUESTIONS") ? e.message
+                    : "Mình chưa trả lời được lúc này (" + e.message + "). Bạn thử lại sau ít phút hoặc gặp nhân viên nhé.");
+            chat.actions(new String[]{"Gặp nhân viên", "Gọi tổng đài"}, new Runnable[]{
+                    this::meetStaff,
+                    () -> Support.call(this)});
+        });
     }
 
-    /** Bộ câu trả lời soạn sẵn theo từ khoá. */
-    private void answer(String s) {
-        if (s.contains("nham")) {
-            chat.bot("Bạn làm theo 3 bước sau nhé:\n"
-                    + "1. Vào Lịch sử giao dịch, chọn giao dịch bị chuyển nhầm.\n"
-                    + "2. Gọi tổng đài hoặc chat với nhân viên để yêu cầu tra soát và ghi lý do.\n"
-                    + "3. Ngân hàng sẽ liên hệ ngân hàng người nhận để đề nghị hoàn tiền, thường trong 3–5 ngày làm việc.\n\n"
-                    + "Lưu ý: tiền chỉ được hoàn khi người nhận đồng ý.");
-            chat.bot("Bạn có muốn gặp nhân viên để được hỗ trợ ngay không?");
-            chat.actions(new String[]{"Gặp nhân viên", "Gọi tổng đài"}, new Runnable[]{
-                    () -> startActivity(new Intent(this, ChatActivity.class)),
-                    () -> Support.call(this)});
-            feedback();
-            suggest("Tra soát mất bao lâu?", "Có mất phí không?");
-        } else if (s.contains("tra soat") || s.contains("bao lau")) {
-            chat.bot("Yêu cầu tra soát thường được xử lý trong 3–5 ngày làm việc. Kết quả sẽ được gửi về mục "
-                    + "Thông báo trong app và qua email của bạn.");
-            feedback();
-        } else if (s.contains("phi")) {
-            chat.bot("Chuyển tiền trong Banking App và chuyển nhanh liên ngân hàng qua Napas 247 đều miễn phí. "
-                    + "Thanh toán hoá đơn và nạp điện thoại cũng không mất phí.");
-            feedback();
-        } else if (s.contains("han muc")) {
-            chat.bot("Bạn vào Cá nhân → Hạn mức chuyển tiền để đổi hạn mức mỗi ngày (tối đa 500 triệu). "
-                    + "Giao dịch trên 10 triệu cần xác thực khuôn mặt theo quy định của Ngân hàng Nhà nước.");
-            chat.actions(new String[]{"Mở hạn mức"}, new Runnable[]{
-                    () -> startActivity(new Intent(this, TransferLimitActivity.class))});
-            feedback();
-        } else if (s.contains("pin")) {
-            chat.bot("Nếu còn nhớ mã cũ: vào Cá nhân → Đổi mã PIN. Nếu quên, bạn gọi tổng đài 1900 1234 để "
-                    + "xác thực danh tính và được cấp lại mã PIN.");
-            chat.actions(new String[]{"Gọi tổng đài"}, new Runnable[]{() -> Support.call(this)});
-            feedback();
-        } else if (s.contains("mat khau")) {
-            chat.bot("Bạn vào Cá nhân → Bảo mật & cài đặt → Đổi mật khẩu. Nếu quên mật khẩu, ở màn đăng nhập "
-                    + "bấm \"Quên mật khẩu?\" để đặt lại bằng mã OTP.");
-            feedback();
-        } else {
-            chat.bot("Mình chưa hiểu rõ câu hỏi. Bạn thử hỏi về chuyển nhầm tiền, phí, hạn mức, mã PIN hoặc "
-                    + "mật khẩu nhé. Hoặc gặp nhân viên để được hỗ trợ trực tiếp.");
-            chat.actions(new String[]{"Gặp nhân viên"}, new Runnable[]{
-                    () -> startActivity(new Intent(this, ChatActivity.class))});
+    /**
+     * Khách muốn gặp người thật. Nếu chỉ mở màn chat thì nhân viên chưa biết gì cho tới khi khách gõ tin đầu tiên,
+     * nên gọi POST /chat/handoff trước: server ghi yêu cầu vào hội thoại (kèm câu khách vừa hỏi trợ lý) và web nội
+     * bộ hiện số chờ ở mục Hỗ trợ trực tuyến. Gọi lỗi vẫn mở màn chat, khách tự nhắn thì nhân viên vẫn nhận được.
+     */
+    private void meetStaff() {
+        Api.call(this, Api.get().chatHandoff(),
+                r -> startActivity(new Intent(this, ChatActivity.class)),
+                e -> startActivity(new Intent(this, ChatActivity.class)));
+    }
+
+    /**
+     * Nhớ lượt hỏi / đáp để gửi kèm câu hỏi sau, giúp trợ lý hiểu câu nối tiếp ("thế còn tháng trước?"). Chỉ giữ
+     * 10 lượt gần nhất cho request khỏi phình to.
+     */
+    private void remember(String role, String text) {
+        history.add(new Dto.AssistantTurn(role, text));
+        while (history.size() > 10) history.remove(0);
+    }
+
+    /** Nút mở nhanh các màn hình trợ lý gợi ý. Chỉ nhận các khoá app biết; khoá lạ thì bỏ qua. */
+    private void showActions(List<Dto.AssistantAction> actions) {
+        if (actions == null || actions.isEmpty()) return;
+        List<String> labels = new ArrayList<>();
+        List<Runnable> runs = new ArrayList<>();
+        for (Dto.AssistantAction a : actions) {
+            Runnable run = screen(a.key);
+            if (run == null || a.label == null) continue;
+            labels.add(a.label);
+            runs.add(run);
+        }
+        if (!labels.isEmpty()) chat.actions(labels.toArray(new String[0]), runs.toArray(new Runnable[0]));
+    }
+
+    /**
+     * Server không trả về tên lớp Android mà trả 1 key (transfer, bills, cards...) cho mỗi nút gợi ý. Bảng này đổi
+     * key thành việc mở màn tương ứng. Key lạ trả null và nút đó không được hiện.
+     * Thêm màn mới cho trợ lý gợi ý thì thêm key ở cả 2 nơi: ở đây và danh sách màn trong
+     * backend/src/routes/assistant.js.
+     */
+    private Runnable screen(String key) {
+        switch (key == null ? "" : key) {
+            case "transfer": return () -> TransferActivity.open(this, null);
+            case "bills": return () -> startActivity(new Intent(this, BillPaymentActivity.class));
+            case "topup": return () -> startActivity(new Intent(this, TopUpActivity.class));
+            case "savings": return () -> startActivity(new Intent(this, SavingsActivity.class));
+            case "loans": return () -> LoansActivity.open(this);
+            case "cards": return () -> MyCardsActivity.open(this);
+            case "limits": return () -> startActivity(new Intent(this, TransferLimitActivity.class));
+            case "security": return () -> startActivity(new Intent(this, SecuritySettingsActivity.class));
+            case "ekyc": return () -> EkycGuideActivity.start(this);
+            case "cases": return () -> CasesActivity.open(this);
+            case "history": return () -> SubScreenActivity.open(this, SubScreenActivity.SCREEN_HISTORY);
+            case "stats": return () -> SubScreenActivity.open(this, SubScreenActivity.SCREEN_STATS);
+            case "promotions": return () -> startActivity(new Intent(this, PromotionsActivity.class));
+            case "wallets": return () -> startActivity(new Intent(this, WalletsActivity.class));
+            case "staff": return this::meetStaff;
+            case "hotline": return () -> Support.call(this);
+            default: return null;
         }
     }
 
-    /** "Câu trả lời có hữu ích không? Có · Không" */
-    private void feedback() {
+    /** "Câu trả lời có hữu ích không? Có · Không" — đánh giá được gửi về ngân hàng để cải thiện trợ lý. */
+    private void feedback(long answerId) {
         chat.system("Câu trả lời có hữu ích không?");
         chat.actions(new String[]{"Có", "Không"}, new Runnable[]{
-                () -> Toast.makeText(this, "Cảm ơn bạn đã góp ý", Toast.LENGTH_SHORT).show(),
-                () -> Toast.makeText(this, "Cảm ơn bạn, mình sẽ cải thiện câu trả lời", Toast.LENGTH_SHORT).show()});
+                () -> rate(answerId, true),
+                () -> rate(answerId, false)});
     }
 
+    /**
+     * Gửi đánh giá hữu ích / chưa đúng cho 1 câu trả lời. Nhân viên xem các câu bị chê ở trang Giám sát Trợ lý AI
+     * trên web nội bộ.
+     */
+    private void rate(long answerId, boolean helpful) {
+        Api.call(this, Api.get().assistantFeedback(new Dto.AssistantFeedback(answerId, helpful)),
+                ok -> Toast.makeText(this, helpful ? "Cảm ơn bạn đã đánh giá" : "Cảm ơn bạn, ngân hàng sẽ xem lại câu trả lời này",
+                        Toast.LENGTH_SHORT).show(),
+                Api.toast(this));
+    }
+
+    /** Hiện các câu hỏi gợi ý dạng chip, bấm là hỏi luôn. */
     private void suggest(String... questions) {
         quick.removeAllViews();
         for (String q : questions) {
@@ -173,11 +253,5 @@ public class AssistantActivity extends AppCompatActivity {
             chip.setOnClickListener(v -> ask(q));
             quick.addView(chip);
         }
-    }
-
-    @Override
-    protected void onDestroy() {
-        handler.removeCallbacksAndMessages(null);
-        super.onDestroy();
     }
 }

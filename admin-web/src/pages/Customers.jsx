@@ -1,3 +1,9 @@
+/**
+ * Hồ sơ khách hàng: tìm kiếm, xem toàn cảnh 1 khách (tài khoản, thẻ, khoản vay, giao dịch gần đây, phiếu tra soát,
+ * cảnh báo, ghi chú nội bộ), khoá tài khoản và đề nghị mở khoá.
+ * Dữ liệu cá nhân (số điện thoại, email, CCCD, địa chỉ) server trả về ở dạng đã che bớt. Muốn xem đầy đủ phải nêu lý
+ * do, và lần xem đó được ghi vào nhật ký kiểm toán.
+ */
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { can } from '../session.js';
@@ -6,6 +12,13 @@ import { vnd, money, dateTime, date, ago, EKYC, LOAN, CARD, CASE, ALERT, TX_TYPE
 import { Card, Loading, ErrorBox, Empty, Rows, StatusBadge, Badge, Button, Pager, ReasonModal, Stat, Note, toast, useLoad } from '../ui.jsx';
 import Icon from '../icons.jsx';
 
+/**
+ * Trang chi tiết 1 khách, lấy mọi thứ bằng 1 lần gọi GET /customers/:id.
+ * - full: dữ liệu đầy đủ lấy từ POST /customers/:id/reveal sau khi nêu lý do. Chỉ giữ trong state của trang, rời
+ * trang hoặc F5 là về lại dạng che, muốn xem tiếp phải nêu lý do lần nữa.
+ * - Khoá và mở khoá cố ý không đối xứng: khoá có hiệu lực ngay (đang nghi bị chiếm tài khoản thì phải chặn liền), còn
+ * mở khoá chỉ là lập đề nghị, người khác duyệt ở Hàng chờ phê duyệt mới mở.
+ */
 function Detail({ id }) {
     const { data: c, error, loading, reload } = useLoad(() => api('/customers/' + id), [id]);
     const [dialog, setDialog] = useState(null);
@@ -144,6 +157,10 @@ function Detail({ id }) {
     );
 }
 
+/**
+ * Danh sách + tìm kiếm. q là chữ đang gõ trong ô, query là bộ lọc đã áp dụng; tách 2 biến để gõ xong bấm Tìm mới gọi
+ * API, không gọi theo từng phím. Đổi bộ lọc thì về trang 1.
+ */
 function List() {
     const [q, setQ] = useState('');
     const [query, setQuery] = useState({ q: '', status: '', ekyc: '' });
@@ -183,6 +200,7 @@ function List() {
     );
 }
 
+/** #/customers là danh sách, #/customers/12 là hồ sơ của khách 12. */
 export default function Customers({ param }) {
     return param ? <Detail id={param} /> : <List />;
 }

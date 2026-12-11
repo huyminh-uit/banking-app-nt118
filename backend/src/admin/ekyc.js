@@ -14,6 +14,7 @@ const { wrap } = require('../middleware/error');
 const router = express.Router();
 router.use('/ekyc', can('ekyc.review'));
 
+/** Hồ sơ eKYC trả cho web. Số CCCD để nguyên vì người duyệt phải đối chiếu với ảnh; SĐT thì che. */
 function row(e) {
     return {
         id: e.id, userId: e.user_id, fullName: e.full_name, phone: maskPhone(e.phone), idNumber: e.id_number, dob: dateOnly(e.dob),
@@ -25,12 +26,14 @@ function row(e) {
 const SELECT = `SELECT e.*, u.phone, u.full_name AS account_name, s.full_name AS reviewer FROM ekyc_requests e
     JOIN users u ON u.id = e.user_id LEFT JOIN staff s ON s.id = e.reviewed_by`;
 
+// GET /admin/ekyc?status= — hàng chờ duyệt (cũ trước) hoặc hồ sơ đã xử lý (mới trước)
 router.get('/ekyc', wrap(async (req, res) => {
     const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
     const r = await db.query(`${SELECT} WHERE e.status = $1 ORDER BY e.id ${status === 'pending' ? 'ASC' : 'DESC'} LIMIT 200`, [status]);
     res.json({ items: r.rows.map(row) });
 }));
 
+// GET /admin/ekyc/:id — chi tiết 1 hồ sơ, kèm cảnh báo trùng số CCCD với tài khoản khác và số lần khách đã gửi hồ sơ
 router.get('/ekyc/:id', wrap(async (req, res) => {
     const e = (await db.query(`${SELECT} WHERE e.id = $1`, [intParam(req.params.id)])).rows[0];
     if (!e) throw notFound('Không tìm thấy hồ sơ');
@@ -52,6 +55,9 @@ router.get('/ekyc/:id/image/:kind', wrap(async (req, res) => {
     res.sendFile(file);
 }));
 
+// POST /admin/ekyc/:id/approve — duyệt. Trong 1 transaction: khoá hồ sơ, kiểm tra lại trùng CCCD, chép thông tin giấy
+// tờ từ hồ sơ sang bảng users, đặt ekyc_status = verified và lưu vector khuôn mặt của ảnh chân dung làm mẫu so khớp
+// (từ đây khách dùng được xác thực khuôn mặt). eKYC do 1 người duyệt, không qua duyệt 2 lớp
 router.post('/ekyc/:id/approve', wrap(async (req, res) => {
     const id = intParam(req.params.id);
     const e = await db.tx(async (c) => {
@@ -72,6 +78,7 @@ router.post('/ekyc/:id/approve', wrap(async (req, res) => {
     res.json({ ok: true });
 }));
 
+// POST /admin/ekyc/:id/reject — từ chối, bắt buộc có lý do (khách thấy lý do này trong app và được gửi lại hồ sơ mới)
 router.post('/ekyc/:id/reject', wrap(async (req, res) => {
     const id = intParam(req.params.id);
     const reason = v.str(req.body.reason).slice(0, 300);

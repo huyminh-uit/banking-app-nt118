@@ -25,7 +25,10 @@ import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 11: đặt mật khẩu mới, có thanh độ mạnh và danh sách điều kiện. */
+/**
+ * Màn 11: đặt mật khẩu mới sau khi qua OTP quên mật khẩu. Có thanh độ mạnh và danh sách 4 điều kiện đổi màu theo
+ * từng ký tự gõ vào.
+ */
 public class NewPasswordActivity extends AppCompatActivity {
 
     private static final String EXTRA_TOKEN = "verify_token";
@@ -51,6 +54,7 @@ public class NewPasswordActivity extends AppCompatActivity {
     private LinearLayout rules;
     private MaterialButton btnSave;
 
+    /** Mỗi lần gõ ở 1 trong 2 ô đều chấm lại độ mạnh (update). */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -73,6 +77,11 @@ public class NewPasswordActivity extends AppCompatActivity {
         update();
     }
 
+    /**
+     * Gửi mật khẩu mới kèm verifyToken lên POST /auth/password/reset. Server đổi mật khẩu và thu hồi toàn bộ phiên
+     * đăng nhập cũ, nên xoá luôn token trên máy này.
+     * Lỗi OTP_REQUIRED nghĩa là verifyToken hết hạn (để quá 10 phút): đóng màn để người dùng xin mã lại.
+     */
     private void save() {
         String token = getIntent().getStringExtra(EXTRA_TOKEN);
         btnSave.setEnabled(false);
@@ -95,10 +104,16 @@ public class NewPasswordActivity extends AppCompatActivity {
         });
     }
 
+    /** Lấy nguyên chữ trong ô, không cắt khoảng trắng vì mật khẩu được phép có dấu cách. */
     private String text(TextInputEditText e) {
         return e.getText() == null ? "" : e.getText().toString();
     }
 
+    /**
+     * Chấm điểm mật khẩu: mỗi điều kiện đạt được 1 điểm (0–4), điểm dùng luôn làm vị trí trong LEVELS và
+     * LEVEL_COLORS.
+     * Nút Lưu chỉ bật khi đủ 8 ký tự, có chữ số, đạt từ 3 điểm trở lên và 2 ô nhập khớp nhau.
+     */
     private void update() {
         String p = text(edtPassword);
         boolean[] met = {
@@ -127,6 +142,7 @@ public class NewPasswordActivity extends AppCompatActivity {
         btnSave.setEnabled(met[0] && met[2] && score >= 3 && match);
     }
 
+    /** 1 dòng điều kiện: chấm tròn xanh có dấu ✓ nếu đạt, xám nếu chưa. */
     private void addRule(String text, boolean ok) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);

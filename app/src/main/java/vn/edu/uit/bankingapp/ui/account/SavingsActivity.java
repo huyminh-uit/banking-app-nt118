@@ -28,6 +28,7 @@ public class SavingsActivity extends AppCompatActivity {
 
     private static final int[] MONTHS = {1, 3, 6, 12};
 
+    /** Dựng bảng lãi suất 4 cột từ Savings.RATES. Danh sách sổ vẽ ở onResume. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -64,6 +65,7 @@ public class SavingsActivity extends AppCompatActivity {
         }
     }
 
+    /** Vẽ ngay danh sách đang nhớ rồi tải bản mới từ server. */
     @Override
     protected void onResume() {
         super.onResume();
@@ -74,6 +76,10 @@ public class SavingsActivity extends AppCompatActivity {
         }, Api.toast(this));
     }
 
+    /**
+     * Tổng tiền đang gửi, tổng lãi dự kiến và từng sổ (2 màu xen kẽ cho dễ phân biệt). Thanh tiến độ = số ngày đã
+     * gửi / tổng số ngày của kỳ hạn.
+     */
     private void render() {
         List<Savings.Book> books = Savings.list(this);
         long total = 0, interest = 0;

@@ -15,14 +15,17 @@ public final class Lists {
 
     private Lists() {}
 
+    /** Dòng có dấu tích xanh. */
     public static void check(LinearLayout parent, String text) {
         mark(parent, text, R.drawable.ic_check, R.color.success, R.color.success_soft);
     }
 
+    /** Dòng có dấu ✕ đỏ. */
     public static void cross(LinearLayout parent, String text) {
         mark(parent, text, R.drawable.ic_close, R.color.danger, R.color.danger_soft);
     }
 
+    /** Dựng ô tròn nền nhạt có biểu tượng nhỏ ở giữa, dùng cho check và cross. */
     private static void mark(LinearLayout parent, String text, int icon, int color, int soft) {
         Context c = parent.getContext();
         FrameLayout box = new FrameLayout(c);
@@ -39,6 +42,7 @@ public final class Lists {
         row(parent, box, Ui.dp(c, 18), text);
     }
 
+    /** Dòng có chữ i, dùng cho điều kiện / lưu ý. */
     public static void info(LinearLayout parent, String text) {
         Context c = parent.getContext();
         ImageView iv = new ImageView(c);
@@ -47,6 +51,9 @@ public final class Lists {
         row(parent, iv, Ui.dp(c, 16), text);
     }
 
+    /**
+     * Ghép biểu tượng + chữ thành 1 dòng rồi thêm vào parent. Chữ chiếm hết phần còn lại và tự xuống dòng.
+     */
     private static void row(LinearLayout parent, android.view.View icon, int size, String text) {
         Context c = parent.getContext();
         LinearLayout row = new LinearLayout(c);

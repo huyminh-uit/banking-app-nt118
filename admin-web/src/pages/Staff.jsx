@@ -1,10 +1,19 @@
+/**
+ * Tài khoản nhân viên (chỉ quản trị hệ thống): tạo tài khoản, đổi chức danh, vô hiệu hoá, cấp lại mật khẩu, đặt lại
+ * xác thực 2 bước; kèm lịch sử đăng nhập và ma trận phân quyền.
+ * Không ai tự đăng ký được tài khoản nội bộ: quản trị tạo, hệ thống sinh mật khẩu tạm, người dùng buộc đổi ở lần đăng
+ * nhập đầu (xem Login.jsx).
+ */
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { can } from '../session.js';
 import { dateTime, LOGIN_RESULT } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Badge, Button, Pager, Modal, FormModal, Confirm, Tabs, Note, toast, useLoad } from '../ui.jsx';
 
-/** Mật khẩu tạm chỉ hiện đúng 1 lần ngay sau khi tạo / cấp lại. */
+/**
+ * Hộp hiện mật khẩu tạm ngay sau khi tạo / cấp lại. Chỉ hiện đúng lần này: server chỉ lưu bản băm nên đóng hộp rồi là
+ * không ai xem lại được, quên thì phải cấp lại cái mới.
+ */
 function TempPassword({ info, onClose }) {
     return (
         <Modal title="Mật khẩu tạm" onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Đã ghi lại</Button>}>
@@ -15,6 +24,7 @@ function TempPassword({ info, onClose }) {
     );
 }
 
+/** Hộp tạo nhân viên. Chọn chức danh nào thì liệt kê luôn các quyền của chức danh đó bên dưới để khỏi cấp nhầm. */
 function NewStaff({ roles, onClose, onDone }) {
     const [f, setF] = useState({ username: '', fullName: '', email: '', role: 'cskh' });
     const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -32,6 +42,12 @@ function NewStaff({ roles, onClose, onDone }) {
     );
 }
 
+/**
+ * Bảng nhân viên và các thao tác quản trị. act(fn, msg) gom phần lặp lại của các thao tác (gọi API, báo thành công,
+ * tải lại bảng, có lỗi thì báo lỗi).
+ * Cấp lại mật khẩu và đặt lại 2 bước là 2 việc khác nhau: quên mật khẩu thì cấp lại mật khẩu; mất / đổi điện thoại
+ * thì đặt lại 2 bước, lần đăng nhập sau người đó quét QR lại từ đầu.
+ */
 function StaffList({ me }) {
     const { data, error, loading, reload } = useLoad(() => api('/staff'));
     const roles = useLoad(() => api('/roles'));
@@ -93,6 +109,10 @@ function StaffList({ me }) {
     );
 }
 
+/**
+ * Lịch sử đăng nhập của mọi nhân viên, cả lần thành công lẫn thất bại; lọc riêng các lần thất bại để soi dấu hiệu dò
+ * mật khẩu.
+ */
 function Logins() {
     const [page, setPage] = useState(1);
     const [failed, setFailed] = useState(false);
@@ -117,6 +137,10 @@ function Logins() {
     );
 }
 
+/**
+ * Ma trận phân quyền: hàng là quyền, cột là chức danh. Vẽ từ GET /roles nên luôn đúng với cấu hình thật trong
+ * backend/src/admin/rbac.js, không phải bảng gõ tay.
+ */
 function Matrix() {
     const { data, error, loading } = useLoad(() => api('/roles'));
     if (loading && !data) return <Loading />;
@@ -135,6 +159,10 @@ function Matrix() {
     );
 }
 
+/**
+ * Người có quyền staff.manage thấy đủ 3 thẻ; người chỉ có quyền xem lịch sử đăng nhập (logins.view) thì không có thẻ
+ * Tài khoản.
+ */
 export default function Staff({ staff }) {
     const manage = can('staff.manage');
     const [tab, setTab] = useState(manage ? 'staff' : 'logins');

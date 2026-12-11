@@ -37,12 +37,18 @@ import java.io.OutputStream;
 import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 14: chụp mặt trước / mặt sau CCCD bằng CameraX, trả về đường dẫn ảnh. */
+/**
+ * Màn 14: chụp mặt trước hoặc mặt sau CCCD bằng CameraX. Dùng chung 1 màn cho cả 2 mặt, khác nhau ở tham số
+ * backSide.
+ * Ảnh lưu vào thư mục cache của app (cccd_front.jpg / cccd_back.jpg), trả ĐƯỜNG DẪN về cho màn xác nhận chứ không
+ * trả ảnh, vì ảnh quá lớn để nhét vào Intent.
+ */
 public class CccdCaptureActivity extends AppCompatActivity {
 
     public static final String EXTRA_PATH = "path";
     private static final String EXTRA_BACK = "back";
 
+    /** backSide = true: chụp mặt sau. */
     public static Intent intent(Context c, boolean backSide) {
         return new Intent(c, CccdCaptureActivity.class).putExtra(EXTRA_BACK, backSide);
     }
@@ -63,6 +69,7 @@ public class CccdCaptureActivity extends AppCompatActivity {
     private final ActivityResultLauncher<PickVisualMediaRequest> pickImage = registerForActivityResult(
             new ActivityResultContracts.PickVisualMedia(), this::useGalleryImage);
 
+    /** Gắn nút chụp, flash, chọn ảnh từ thư viện; xin quyền camera nếu chưa có. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -92,10 +99,15 @@ public class CccdCaptureActivity extends AppCompatActivity {
         }
     }
 
+    /** File lưu ảnh trong cache. Chụp lại thì ghi đè file cũ nên không bị đầy bộ nhớ. */
     private File outputFile() {
         return new File(getCacheDir(), "cccd_" + (backSide ? "back" : "front") + ".jpg");
     }
 
+    /**
+     * Gắn camera sau vào Preview và ImageCapture (chụp ảnh tĩnh). MINIMIZE_LATENCY: ưu tiên chụp nhanh, chất lượng
+     * vừa đủ để đọc chữ trên thẻ.
+     */
     private void startCamera() {
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(this);
         future.addListener(() -> {
@@ -114,6 +126,7 @@ public class CccdCaptureActivity extends AppCompatActivity {
         }, ContextCompat.getMainExecutor(this));
     }
 
+    /** Chụp và lưu thẳng ra file, xong thì trả đường dẫn về. */
     private void takePhoto() {
         if (imageCapture == null) {
             Toast.makeText(this, "Camera chưa sẵn sàng", Toast.LENGTH_SHORT).show();
@@ -151,11 +164,13 @@ public class CccdCaptureActivity extends AppCompatActivity {
         }
     }
 
+    /** Trả đường dẫn ảnh cho màn gọi rồi đóng. */
     private void done(File file) {
         setResult(RESULT_OK, new Intent().putExtra(EXTRA_PATH, file.getAbsolutePath()));
         finish();
     }
 
+    /** Bật / tắt đèn flash. */
     private void toggleTorch() {
         if (camera == null || !camera.getCameraInfo().hasFlashUnit()) {
             Toast.makeText(this, "Máy không có đèn flash", Toast.LENGTH_SHORT).show();

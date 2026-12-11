@@ -8,6 +8,10 @@ class ApiError extends Error {
     }
 }
 
+// Các hàm tạo lỗi viết tắt, dùng kiểu: throw bad('INVALID_AMOUNT', 'Số tiền không hợp lệ'). code là mã để app phân
+// nhánh xử lý, msg là câu hiện cho người dùng, extra là dữ liệu kèm (số lần còn lại, số giây phải chờ...).
+// 400 dữ liệu sai · 401 chưa đăng nhập / hết phiên · 403 không được phép · 404 không có · 409 trùng · 423 đang bị
+// khoá tạm
 const bad = (code, msg, extra) => new ApiError(400, code, msg, extra);
 const unauthorized = (msg = 'Phiên đăng nhập đã hết hạn', code = 'UNAUTHORIZED') => new ApiError(401, code, msg);
 const forbidden = (code, msg, extra) => new ApiError(403, code, msg, extra);

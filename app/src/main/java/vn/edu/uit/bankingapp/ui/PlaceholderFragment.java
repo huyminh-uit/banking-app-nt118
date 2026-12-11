@@ -13,11 +13,17 @@ import androidx.fragment.app.Fragment;
 
 import vn.edu.uit.bankingapp.R;
 
-// Màn tạm: chỉ hiện tên tab, sẽ thay bằng màn thật sau
+/**
+ * Fragment tạm chỉ hiện 1 dòng tên tab, dùng lúc mới dựng khung 4 tab. Hiện cả 4 tab đều đã có màn thật nên không
+ * còn nơi nào gọi lớp này.
+ */
 public class PlaceholderFragment extends Fragment {
 
     private static final String ARG_TITLE = "title";
 
+    /**
+     * Tạo Fragment kèm tiêu đề cần hiện. Truyền qua arguments để còn giữ được khi hệ thống dựng lại Fragment.
+     */
     public static PlaceholderFragment newInstance(String title) {
         PlaceholderFragment f = new PlaceholderFragment();
         Bundle args = new Bundle();
@@ -26,6 +32,7 @@ public class PlaceholderFragment extends Fragment {
         return f;
     }
 
+    /** Chỉ có 1 dòng chữ ở giữa màn. */
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,

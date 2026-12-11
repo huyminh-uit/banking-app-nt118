@@ -28,7 +28,7 @@ import vn.edu.uit.bankingapp.ui.card.MyCardsActivity;
 import vn.edu.uit.bankingapp.ui.loan.LoanProductActivity;
 import vn.edu.uit.bankingapp.ui.loan.LoansActivity;
 import vn.edu.uit.bankingapp.ui.account.SavingsActivity;
-import vn.edu.uit.bankingapp.ui.notification.NotificationsActivity;
+import vn.edu.uit.bankingapp.ui.promo.PromotionsActivity;
 import vn.edu.uit.bankingapp.ui.payment.BillPaymentActivity;
 import vn.edu.uit.bankingapp.ui.payment.TopUpActivity;
 import vn.edu.uit.bankingapp.ui.qr.MyQrActivity;
@@ -75,6 +75,10 @@ public class AllServicesActivity extends AppCompatActivity {
 
     private final List<Section> sections = new ArrayList<>();
 
+    /**
+     * Khai báo các nhóm dịch vụ và các ô trong từng nhóm, rồi build() dựng giao diện. Thêm dịch vụ mới thì thêm 1
+     * Item vào nhóm phù hợp ở đây.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -119,7 +123,7 @@ public class AllServicesActivity extends AppCompatActivity {
                 .add(new Item("Hỗ trợ", R.drawable.ic_help, R.color.cat_other, R.color.accent_soft,
                         () -> open(HelpCenterActivity.class)))
                 .add(new Item("Ưu đãi", R.drawable.ic_gift, R.color.primary, R.color.primary_soft,
-                        () -> open(NotificationsActivity.class)))
+                        () -> open(PromotionsActivity.class)))
                 .add(new Item("Liên kết ví", R.drawable.ic_wallet, R.color.teal, R.color.teal_soft,
                         () -> open(WalletsActivity.class))));
 
@@ -129,6 +133,10 @@ public class AllServicesActivity extends AppCompatActivity {
         edtSearch.addTextChangedListener(new SimpleWatcher(s -> filter(s.toString())));
     }
 
+    /**
+     * Dựng giao diện từ danh sách sections: mỗi nhóm gồm tiêu đề + thẻ chứa lưới 4 cột. Giữ lại view của từng ô và
+     * từng nhóm để lúc tìm kiếm chỉ cần ẩn / hiện, không dựng lại.
+     */
     private void build() {
         LinearLayout parent = findViewById(R.id.sections);
         for (Section sec : sections) {
@@ -176,6 +184,7 @@ public class AllServicesActivity extends AppCompatActivity {
         }
     }
 
+    /** LayoutParams cho 1 ô chiếm đều 1/4 bề ngang lưới. */
     private GridLayout.LayoutParams cell() {
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
                 GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
@@ -183,6 +192,7 @@ public class AllServicesActivity extends AppCompatActivity {
         return lp;
     }
 
+    /** Lấy hiệu ứng gợn khi bấm của theme hiện tại. */
     private int rippleRes() {
         android.util.TypedValue tv = new android.util.TypedValue();
         getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
@@ -213,6 +223,7 @@ public class AllServicesActivity extends AppCompatActivity {
         findViewById(R.id.tvEmpty).setVisibility(any ? View.GONE : View.VISIBLE);
     }
 
+    /** Mở 1 màn không cần tham số. */
     private void open(Class<?> screen) {
         startActivity(new Intent(this, screen));
     }

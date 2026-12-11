@@ -31,9 +31,15 @@ import vn.edu.uit.bankingapp.utils.Options;
 import vn.edu.uit.bankingapp.utils.Steps;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 63: chọn loại thẻ ghi nợ, hình thức phát hành, tên in trên thẻ, địa chỉ nhận thẻ. */
+/**
+ * Màn 63: bước 1 mở thẻ ghi nợ. Chọn loại thẻ, hình thức phát hành (có thẻ nhựa hay chỉ thẻ phi vật lý), tên in
+ * trên thẻ và địa chỉ nhận thẻ.
+ * Màn này chưa gọi server, chỉ gom thông tin rồi chuyển sang màn xác nhận. Thẻ tín dụng đi luồng khác
+ * (CreditIncomeActivity) vì phải thẩm định.
+ */
 public class OpenCardActivity extends AppCompatActivity {
 
+    /** key là loại thẻ muốn mở. */
     public static Intent intent(Context c, String key) {
         return new Intent(c, OpenCardActivity.class).putExtra(CardProductActivity.EXTRA_KEY, key);
     }
@@ -51,6 +57,10 @@ public class OpenCardActivity extends AppCompatActivity {
                 }
             });
 
+    /**
+     * Điền sẵn tên in trên thẻ (tên chủ tài khoản viết hoa không dấu, tối đa 21 ký tự cho vừa mặt thẻ) và địa chỉ
+     * trong hồ sơ. Chọn "Chỉ thẻ phi vật lý" thì ẩn phần địa chỉ.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -91,6 +101,7 @@ public class OpenCardActivity extends AppCompatActivity {
         findViewById(R.id.btnNext).setOnClickListener(v -> next());
     }
 
+    /** Hiện loại thẻ đang chọn: hình thu nhỏ, tên, phí thường niên. */
     private void bindType(Cards.Type t) {
         type = t;
         CardFaceView mini = findViewById(R.id.cardMini);
@@ -119,6 +130,7 @@ public class OpenCardActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Kiểm tra tên và địa chỉ (địa chỉ chỉ bắt buộc khi có thẻ nhựa) rồi sang màn xác nhận. */
     private void next() {
         String name = Ui.norm(text(edtName)).toUpperCase(Ui.VI).replaceAll("\\s+", " ").trim();
         if (name.length() < 3) {
@@ -134,6 +146,7 @@ public class OpenCardActivity extends AppCompatActivity {
         confirm.launch(OpenCardConfirmActivity.intent(this, type.key, physical, name, physical ? address : ""));
     }
 
+    /** Chữ trong ô nhập. */
     private String text(TextInputEditText e) {
         return e.getText() == null ? "" : e.getText().toString();
     }

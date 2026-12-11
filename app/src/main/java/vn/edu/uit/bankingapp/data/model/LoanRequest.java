@@ -22,4 +22,7 @@ public class LoanRequest implements Serializable {
     public String bizField = "";
     public String taxCode = "";
     public long revenue;
+
+    // Mã các giấy tờ đã tải lên máy chủ (sao kê lương, hợp đồng, giấy đăng ký kinh doanh...)
+    public java.util.ArrayList<Long> documentIds = new java.util.ArrayList<>();
 }

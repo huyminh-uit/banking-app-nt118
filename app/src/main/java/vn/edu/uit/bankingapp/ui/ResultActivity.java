@@ -27,19 +27,24 @@ import vn.edu.uit.bankingapp.data.Cards;
 import vn.edu.uit.bankingapp.data.model.TransferRequest;
 import vn.edu.uit.bankingapp.ui.card.CardFaceView;
 import vn.edu.uit.bankingapp.utils.Timeline;
+import vn.edu.uit.bankingapp.data.api.Api;
+import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.ui.auth.LoginActivity;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
-import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Receipts;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
- * Màn kết quả dùng chung:
+ * Màn kết quả dùng chung cho cả app, để khỏi phải làm chục màn "thành công / thất bại" gần giống nhau:
  * - Màn 34: thanh toán hoá đơn / nạp tiền thành công
  * - Màn 25: chuyển tiền thất bại
  * - Màn 57: đổi mật khẩu thành công
  * - Màn 66: mở thẻ thành công; 69, 77: đã gửi hồ sơ thẻ tín dụng / hồ sơ vay
+ * Cách dùng: màn gọi tạo 1 Spec, điền những phần muốn hiện (tiêu đề, số tiền, các dòng chi tiết, 2 nút...) rồi gọi
+ * ResultActivity.open(this, spec). Phần nào không điền thì màn này tự ẩn.
+ * Spec đi qua Intent nên chỉ chứa được dữ liệu Serializable (chuỗi, số). Vì vậy muốn bấm nút mở màn khác thì
+ * truyền TÊN LỚP dạng chuỗi (openClass) chứ không truyền được Intent hay callback.
  */
 public class ResultActivity extends AppCompatActivity {
 
@@ -77,6 +82,7 @@ public class ResultActivity extends AppCompatActivity {
         public int primaryAction = ACTION_HOME;
         public TransferRequest retry = null;
 
+        /** Thêm 1 dòng "nhãn: giá trị". Trả lại this để viết nối tiếp: s.row(...).row(...). */
         public Spec row(String label, String value) {
             rows.add(label);
             rows.add(value);
@@ -94,12 +100,18 @@ public class ResultActivity extends AppCompatActivity {
 
     private static final String EXTRA_SPEC = "spec";
 
+    /** Mở màn kết quả với nội dung trong spec. */
     public static void open(Context c, Spec spec) {
         c.startActivity(new Intent(c, ResultActivity.class).putExtra(EXTRA_SPEC, spec));
     }
 
     private Spec spec;
 
+    /**
+     * Dựng màn theo spec, lần lượt từ trên xuống: biểu tượng (tích xanh / X đỏ / đồng hồ cam / cặp ô ví), hình
+     * thẻ, các bước tiến trình, tiêu đề + số tiền, hộp lưu ý, các dòng chi tiết, công tắc tự động thanh toán, nút
+     * chia sẻ / biên lai, 2 nút dưới cùng.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -197,13 +209,31 @@ public class ResultActivity extends AppCompatActivity {
         }
 
         if (spec.autoPayKey != null) {
+            // autoPayKey = "dịch vụ|mã khách hàng". Trạng thái bật / tắt lưu ở máy chủ: máy chủ là nơi tự trích tiền khi có hoá đơn mới.
             findViewById(R.id.cardAutoPay).setVisibility(View.VISIBLE);
             MaterialSwitch sw = findViewById(R.id.swAutoPay);
-            sw.setChecked(AppSettings.get(this, spec.autoPayKey, false));
+            String[] key = spec.autoPayKey.split("\\|", 2);
+            sw.setEnabled(false);
+            Api.call(this, Api.get().autopay(), list -> {
+                if (list != null) {
+                    for (Dto.Autopay a : list) {
+                        if (a.service.equals(key[0]) && a.customerCode.equalsIgnoreCase(key[1])) sw.setChecked(a.enabled);
+                    }
+                }
+                sw.setEnabled(true);
+            }, e -> sw.setEnabled(true));
             sw.setOnCheckedChangeListener((b, on) -> {
-                AppSettings.set(this, spec.autoPayKey, on);
-                Toast.makeText(this, on ? "Đã bật tự động thanh toán" : "Đã tắt tự động thanh toán",
-                        Toast.LENGTH_SHORT).show();
+                if (!b.isPressed()) return;   // chỉ xử lý khi người dùng tự gạt, không phải lúc nạp trạng thái ban đầu
+                sw.setEnabled(false);
+                Api.call(this, Api.get().setAutopay(new Dto.AutopayReq(key[0], key[1], on)), r -> {
+                    sw.setEnabled(true);
+                    Toast.makeText(this, on ? "Đã bật tự động thanh toán. Hoá đơn kỳ sau sẽ được tự trích từ tài khoản."
+                            : "Đã tắt tự động thanh toán", Toast.LENGTH_LONG).show();
+                }, e -> {
+                    sw.setChecked(!on);
+                    sw.setEnabled(true);
+                    Toast.makeText(this, e.message, Toast.LENGTH_LONG).show();
+                });
             });
         }
 
@@ -229,6 +259,14 @@ public class ResultActivity extends AppCompatActivity {
         primary.setOnClickListener(v -> act(spec.primaryAction));
     }
 
+    /**
+     * Xử lý 2 nút dưới cùng theo mã ACTION_*.
+     * - HOME: quay về MainActivity đang có sẵn, CLEAR_TOP sẽ đóng hết các màn nằm trên nó.
+     * - LOGIN: xoá sạch mọi màn rồi mở Đăng nhập (dùng sau khi đổi mật khẩu vì phiên đã bị thu hồi).
+     * - OPEN: mở màn có tên lớp trong spec.openClass, tên sai thì về Trang chủ.
+     * - RETRY: mở lại màn Chuyển tiền với thông tin cũ.
+     * Cuối cùng luôn đóng màn kết quả.
+     */
     private void act(int action) {
         if (action == ACTION_HOME) {
             Intent home = new Intent(this, MainActivity.class)

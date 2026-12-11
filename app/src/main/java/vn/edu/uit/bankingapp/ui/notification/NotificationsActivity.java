@@ -29,7 +29,12 @@ import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.ui.history.TransactionDetailActivity;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 19: thông báo (biến động số dư, bảo mật, ưu đãi) lấy từ backend. */
+/**
+ * Màn 19: danh sách thông báo lấy từ server, gồm 3 loại: tx (biến động số dư), promo (ưu đãi), system (bảo mật, hồ
+ * sơ, nhắc hạn...). Lọc theo loại bằng chip, gom theo ngày.
+ * Đây là thông báo TRONG app (lưu trên server, xem lại được). Khác với thông báo đẩy của Android ở PushService,
+ * tuy cùng 1 sự kiện server thường tạo cả hai.
+ */
 public class NotificationsActivity extends AppCompatActivity {
 
     private static final String ALL = "all";
@@ -40,6 +45,7 @@ public class NotificationsActivity extends AppCompatActivity {
     private boolean loaded = false;
     private String error;
 
+    /** Gắn nút "Đọc hết" và các chip lọc. Lọc làm trên danh sách đã tải, không gọi lại server. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -70,6 +76,7 @@ public class NotificationsActivity extends AppCompatActivity {
         render();
     }
 
+    /** Tải 100 thông báo mới nhất và cập nhật số chưa đọc cho chấm đỏ ở Trang chủ. */
     @Override
     protected void onResume() {
         super.onResume();
@@ -87,6 +94,10 @@ public class NotificationsActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Vẽ lại theo bộ lọc, mỗi nhóm ngày là 1 khung. Khi không có gì để hiện thì phân biệt 3 tình huống: đang tải,
+     * tải lỗi, hoặc thật sự không có thông báo.
+     */
     private void render() {
         sections.removeAllViews();
         String currentGroup = null;
@@ -118,6 +129,7 @@ public class NotificationsActivity extends AppCompatActivity {
         }
     }
 
+    /** Giờ tạo thông báo theo giờ Việt Nam. */
     private ZonedDateTime timeOf(Dto.Notification n) {
         try {
             return Instant.parse(n.createdAt).atZone(Transaction.VN);
@@ -135,6 +147,7 @@ public class NotificationsActivity extends AppCompatActivity {
         return "Trước đó";
     }
 
+    /** Thông báo hôm nay hiện giờ:phút, ngày khác hiện ngày/tháng. */
     private String timeLabel(Dto.Notification n) {
         ZonedDateTime t = timeOf(n);
         LocalDate today = LocalDate.now(Transaction.VN);
@@ -142,6 +155,7 @@ public class NotificationsActivity extends AppCompatActivity {
                 : t.format(DateTimeFormatter.ofPattern("dd/MM"));
     }
 
+    /** Tiêu đề nhóm ngày. */
     private void addHeader(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
@@ -151,6 +165,11 @@ public class NotificationsActivity extends AppCompatActivity {
         sections.addView(tv);
     }
 
+    /**
+     * 1 dòng thông báo. Biểu tượng chọn theo trường icon server gửi về. Bấm vào: đánh dấu đã đọc (báo server,
+     * không chờ kết quả), rồi nếu là biến động số dư thì tải và mở chi tiết giao dịch, còn lại hiện nội dung đầy
+     * đủ trong hộp thoại.
+     */
     private void addRow(LinearLayout card, Dto.Notification n) {
         int icon, color, soft;
         switch (n.icon == null ? "" : n.icon) {

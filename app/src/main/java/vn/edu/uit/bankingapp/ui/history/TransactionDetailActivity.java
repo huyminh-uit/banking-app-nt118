@@ -36,6 +36,12 @@ import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Receipts;
 import vn.edu.uit.bankingapp.utils.Ui;
 
+/**
+ * Chi tiết 1 giao dịch. Dùng chung cho mọi loại giao dịch (chuyển / nhận tiền, hoá đơn, nạp điện thoại,
+ * ví, trả nợ...) nên các dòng thông tin thay đổi theo loại.
+ * Từ đây có thể: sửa danh mục chi tiêu, chia sẻ, lưu biên lai thành ảnh, gửi yêu cầu tra soát, hoặc "Chuyển lại"
+ * cho cùng người nhận.
+ */
 public class TransactionDetailActivity extends AppCompatActivity {
 
     private static final String EXTRA_TX = "extra_tx";
@@ -49,6 +55,12 @@ public class TransactionDetailActivity extends AppCompatActivity {
         context.startActivity(i);
     }
 
+    /**
+     * Dựng màn từ đối tượng Transaction được truyền qua Intent (không gọi lại server).
+     * isPerson = giao dịch với 1 người (có số tài khoản đối ứng); ngược lại là trả cho đơn vị (điện, nước, nhà
+     * mạng...) thì trường counterpartyAccount chứa mã khách hàng hoặc số điện thoại được nạp.
+     * Nút "Chuyển lại" chỉ hiện với giao dịch chuyển tiền đi cho người khác.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -155,11 +167,16 @@ public class TransactionDetailActivity extends AppCompatActivity {
         });
     }
 
+    /** Dòng danh mục. Nhãn bên cạnh cho biết danh mục do hệ thống tự đoán hay người dùng đã tự sửa. */
     private void showCategory() {
         tvCategory.setText(Categories.of(tx));
         tvAiTag.setText(tx.categoryByUser ? "Bạn đã sửa" : "Tự phân loại");
     }
 
+    /**
+     * Chọn lại danh mục rồi lưu lên server (PATCH giao dịch), để màn Thống kê tính theo danh mục mới. Server trả
+     * về giao dịch đã cập nhật.
+     */
     private void editCategory() {
         int checked = Arrays.asList(Categories.ALL).indexOf(Categories.of(tx));
         new MaterialAlertDialogBuilder(this)
@@ -175,6 +192,7 @@ public class TransactionDetailActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Thêm 1 dòng "nhãn: giá trị", trả lại ô giá trị để đổi màu nếu cần. */
     private TextView addRow(LinearLayout parent, String label, String value) {
         View row = getLayoutInflater().inflate(R.layout.item_detail_row, parent, false);
         ((TextView) row.findViewById(R.id.tvLabel)).setText(label);
@@ -184,10 +202,12 @@ public class TransactionDetailActivity extends AppCompatActivity {
         return tv;
     }
 
+    /** Viết tắt cho ContextCompat.getColor. */
     private int color(int res) {
         return ContextCompat.getColor(this, res);
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }

@@ -24,12 +24,17 @@ import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
- * Màn 23: bảng nhập mã PIN 6 số với bàn phím số riêng.
- * Mã PIN được backend kiểm tra; đúng thì nhận pinToken để gửi kèm giao dịch (dùng 1 lần, hạn 5 phút).
+ * Màn 23: bảng nhập mã PIN 6 số trượt từ dưới lên, dùng chung cho mọi giao dịch cần PIN (chuyển tiền, hoá đơn, nạp
+ * tiền, tiết kiệm, thẻ, vay...).
+ * Bàn phím số tự vẽ, không dùng bàn phím của điện thoại, để mã PIN không lọt vào gợi ý / lịch sử gõ của bàn phím.
+ * PIN không được kiểm tra trên máy: gõ đủ 6 số thì gửi lên POST /me/pin/verify, đúng thì nhận pinToken (hạn 5
+ * phút, dùng 1 lần) và trả cho màn gọi qua Listener.
  */
 public class PinSheet {
 
+    /** Màn gọi PinSheet nhận kết quả qua đây. */
     public interface Listener {
+        /** Nhập đúng PIN. pinToken phải được gửi kèm ngay trong request giao dịch kế tiếp. */
         void onSuccess(String pinToken);
 
         /** Sai 3 lần: backend khoá giao dịch 30 phút. */
@@ -45,12 +50,21 @@ public class PinSheet {
     private final LinearLayout pinBoxes;
     private final TextView tvError;
     private final StringBuilder pin = new StringBuilder();
+    /** Đang chờ server trả lời thì khoá bàn phím, tránh gõ thêm làm gửi 2 lần. */
     private boolean checking = false;
 
+    /**
+     * Cách dùng: PinSheet.show(this, "Xác nhận chuyển ...", listener). subtitle là dòng mô tả giao dịch hiện phía
+     * trên các ô nhập.
+     */
     public static void show(Context context, String subtitle, Listener listener) {
         new PinSheet(context, subtitle, listener).dialog.show();
     }
 
+    /**
+     * Dựng bảng: nạp layout sheet_pin, mở hết cỡ ngay (không có trạng thái lưng chừng), nền trong suốt để thấy góc
+     * bo của layout.
+     */
     private PinSheet(Context context, String subtitle, Listener listener) {
         this.context = context;
         this.listener = listener;
@@ -74,6 +88,10 @@ public class PinSheet {
         refresh();
     }
 
+    /**
+     * Tạo 6 ô, mỗi ô có sẵn 1 chấm tròn bên trong. Gõ tới đâu thì refresh() cho hiện chấm tới đó, không bao giờ
+     * hiện chữ số.
+     */
     private void buildBoxes() {
         for (int i = 0; i < LENGTH; i++) {
             FrameLayout box = new FrameLayout(context);
@@ -94,6 +112,10 @@ public class PinSheet {
         }
     }
 
+    /**
+     * Tạo 12 phím theo thứ tự trong KEYS (3 cột). Phím rỗng ở góc dưới trái chỉ để giữ chỗ nên không gắn sự kiện
+     * bấm.
+     */
     private void buildKeypad(GridLayout keypad) {
         TypedValue ripple = new TypedValue();
         context.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
@@ -121,6 +143,7 @@ public class PinSheet {
         }
     }
 
+    /** Xử lý 1 lần bấm phím. Đủ 6 số thì tự gửi đi kiểm tra, không cần nút xác nhận. */
     private void press(String key) {
         if (checking) return;
         if (key.equals("⌫")) {
@@ -152,6 +175,12 @@ public class PinSheet {
         }
     }
 
+    /**
+     * Gửi PIN lên server. Dùng Api.call không gắn Activity nên phải tự kiểm tra bảng còn mở không trước khi đụng
+     * vào giao diện.
+     * Sai PIN: xoá ô, rung nhẹ hàng ô và hiện câu báo của server (có số lần còn lại). Bị khoá (PIN_LOCKED): đóng
+     * bảng và báo cho màn gọi.
+     */
     private void verify() {
         tvError.setText("Đang kiểm tra…");
         tvError.setTextColor(Ui.color(context, R.color.text_secondary));

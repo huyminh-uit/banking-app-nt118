@@ -1,8 +1,16 @@
+/**
+ * Trang "Tài khoản của tôi": thông tin, danh sách quyền của người đang đăng nhập, và đổi mật khẩu (PUT /me/password).
+ * Ai cũng vào được, không cần quyền riêng.
+ */
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { dateTime, date } from '../format.js';
 import { Card, Rows, Badge, Button, ErrorBox, toast } from '../ui.jsx';
 
+/**
+ * staff là thông tin App đã lấy từ /me lúc đăng nhập, trang này không gọi lại. Hai lần nhập mật khẩu mới được so ngay
+ * ở trình duyệt; các quy tắc còn lại (độ dài, không trùng mật khẩu cũ...) server kiểm tra và trả lỗi về.
+ */
 export default function Account({ staff }) {
     const [f, setF] = useState({ currentPassword: '', newPassword: '', again: '' });
     const [error, setError] = useState(null);

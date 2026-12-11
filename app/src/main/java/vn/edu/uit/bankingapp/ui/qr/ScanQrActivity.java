@@ -46,7 +46,12 @@ import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
 import vn.edu.uit.bankingapp.utils.QrCodes;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 27: quét mã QR bằng CameraX + ML Kit, hoặc chọn ảnh có sẵn. */
+/**
+ * Màn 27: quét mã QR chuyển tiền. Phần camera làm giống hệt màn quét CCCD (CameraX đưa khung hình cho ML Kit),
+ * khác ở chỗ xử lý nội dung mã: ở đây đọc mã VietQR thành thông tin chuyển khoản rồi mở màn Chuyển tiền đã điền
+ * sẵn.
+ * Màn này mở được cả khi chưa đăng nhập (có lối tắt ở màn Đăng nhập), lúc đó chỉ báo mã hợp lệ và nhắc đăng nhập.
+ */
 public class ScanQrActivity extends AppCompatActivity {
 
 
@@ -68,6 +73,7 @@ public class ScanQrActivity extends AppCompatActivity {
     private final ActivityResultLauncher<PickVisualMediaRequest> pickImage = registerForActivityResult(
             new ActivityResultContracts.PickVisualMedia(), this::scanImage);
 
+    /** Gắn các nút (mẹo quét, ảnh có sẵn, flash, mã QR của tôi) và xin quyền camera nếu chưa có. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -107,6 +113,10 @@ public class ScanQrActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Gắn camera sau vào Preview và ImageAnalysis. Mỗi khung hình phải close() sau khi ML Kit xử lý xong (trong
+     * addOnCompleteListener), quên là camera đứng hình. Đã bắt được mã (handled) thì bỏ qua các khung sau.
+     */
     @OptIn(markerClass = ExperimentalGetImage.class)
     private void startCamera() {
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(this);
@@ -157,6 +167,7 @@ public class ScanQrActivity extends AppCompatActivity {
         }
     }
 
+    /** Lấy mã đầu tiên có nội dung trong các mã ML Kit tìm thấy. */
     private void onBarcodes(List<Barcode> list) {
         for (Barcode b : list) {
             if (b.getRawValue() != null) {
@@ -166,6 +177,12 @@ public class ScanQrActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Xử lý nội dung mã vừa quét. QrCodes.parse lo việc kiểm tra CRC và tách thông tin; ở đây chỉ xét 3 trường hợp
+     * phải dừng: không phải mã chuyển khoản, chưa đăng nhập, hoặc quét trúng mã của chính mình.
+     * Tên người nhận ghi trong mã QR không được tin dùng: màn Chuyển tiền sẽ tra lại tên từ server theo số tài
+     * khoản.
+     */
     private void onCode(String raw) {
         if (handled) return;
         handled = true;
@@ -192,6 +209,7 @@ public class ScanQrActivity extends AppCompatActivity {
         finish();
     }
 
+    /** Báo lỗi, đóng hộp thoại thì bỏ cờ handled để quét tiếp được. */
     private void showError(String title, String message) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(title)
@@ -201,6 +219,7 @@ public class ScanQrActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Bật / tắt đèn flash. */
     private void toggleTorch() {
         if (camera == null || !camera.getCameraInfo().hasFlashUnit()) {
             Toast.makeText(this, "Máy không có đèn flash", Toast.LENGTH_SHORT).show();
@@ -213,6 +232,7 @@ public class ScanQrActivity extends AppCompatActivity {
                 : android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#33FFFFFF")));
     }
 
+    /** Dừng luồng phân tích và giải phóng bộ quét. */
     @Override
     protected void onDestroy() {
         analyzer.shutdown();

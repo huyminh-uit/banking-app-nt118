@@ -17,6 +17,10 @@ public final class Chips {
 
     private Chips() {}
 
+    /**
+     * Dựng lại nhóm chip từ mảng nhãn, luôn có đúng 1 chip được chọn. Vị trí của chip cất trong tag, vì id của
+     * chip là số sinh tự động chứ không phải 0, 1, 2. listener (có thể null) nhận vị trí chip vừa chọn.
+     */
     public static void single(ChipGroup group, String[] labels, int checked, Listener listener) {
         group.removeAllViews();
         group.setSingleSelection(true);

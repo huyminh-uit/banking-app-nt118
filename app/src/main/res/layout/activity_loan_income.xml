@@ -120,10 +120,10 @@
                 style="@style/BankInfoBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:backgroundTint="@color/ai_soft"
-                android:drawableStart="@drawable/ic_sparkle"
-                android:drawableTint="@color/ai"
-                android:text="AI đọc sao kê để điền sẵn thu nhập, bạn chỉ cần kiểm tra lại." />
+                android:backgroundTint="@color/info_soft"
+                android:drawableStart="@drawable/ic_info"
+                android:drawableTint="@color/info"
+                android:text="Giấy tờ tải lên chỉ nhân viên thẩm định của ngân hàng xem được và chỉ dùng để xét duyệt hồ sơ này." />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 

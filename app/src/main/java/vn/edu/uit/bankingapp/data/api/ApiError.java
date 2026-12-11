@@ -19,15 +19,18 @@ public class ApiError {
         this.wait = wait;
     }
 
+    /** Lỗi không tới được server (mất mạng, hết thời gian chờ). */
     static ApiError network() {
         return new ApiError(0, NETWORK,
                 "Không kết nối được máy chủ. Kiểm tra kết nối mạng và thử lại.", null, null);
     }
 
+    /** Lỗi mạng hay lỗi do server trả về. Phân biệt để biết request đã tới server chưa. */
     public boolean isNetwork() {
         return status == 0;
     }
 
+    /** So mã lỗi, ví dụ e.is("PIN_WRONG"). */
     public boolean is(String c) {
         return code.equals(c);
     }

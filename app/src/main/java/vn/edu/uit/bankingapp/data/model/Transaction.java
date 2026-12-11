@@ -33,6 +33,7 @@ public class Transaction implements Serializable {
     public String status;
     public String createdAt;          // ISO-8601, giờ UTC
 
+    /** Tiền vào tài khoản (true) hay tiền ra (false). */
     public boolean isIn() {
         return "in".equals(direction);
     }
@@ -48,6 +49,9 @@ public class Transaction implements Serializable {
         return isIn() ? "Tiền vào" : "Tiền ra";
     }
 
+    /**
+     * Thời điểm giao dịch theo giờ Việt Nam. Server gửi giờ UTC nên luôn phải đổi qua hàm này trước khi hiển thị.
+     */
     public ZonedDateTime time() {
         try {
             return Instant.parse(createdAt).atZone(VN);
@@ -56,6 +60,7 @@ public class Transaction implements Serializable {
         }
     }
 
+    /** Thời điểm giao dịch dạng mili giây, để so sánh và sắp xếp. */
     public long millis() {
         return time().toInstant().toEpochMilli();
     }

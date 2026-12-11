@@ -1,8 +1,16 @@
+/**
+ * API /wallets: liên kết ví điện tử với tài khoản, đổi hạn mức, tạm khoá, huỷ liên kết, nạp tiền vào ví và rút về.
+ * Phần ví là mô phỏng phía ngân hàng: không gọi sang hệ thống của MoMo, ZaloPay... "Nạp vào ví" là trừ tài khoản và
+ * ghi 1 giao dịch loại wallet (mã ví nằm ở cột counterparty_bank), "rút về" là cộng lại.
+ * Mỗi liên kết có hạn mức ngày RIÊNG của ví (2 / 5 / 10 / 20 triệu). Nạp vào ví phải qua cả 2 lớp: hạn mức của ví và
+ * hạn mức ngày chung của tài khoản.
+ */
 const express = require('express');
 const db = require('../db');
 const v = require('../utils/validate');
 const pin = require('../services/pin');
 const notify = require('../services/notify');
+const limits = require('../services/limits');
 const ledger = require('../services/ledger');
 const { verify } = require('../utils/tokens');
 const { money, txCode, startOfTodayVN } = require('../utils/format');
@@ -20,12 +28,14 @@ const WALLETS = {
 const LIMITS = [2000000, 5000000, 10000000, 20000000];
 const MIN_AMOUNT = 10000;
 
+/** Kiểm tra mã ví có nằm trong danh sách hỗ trợ không. */
 function walletKey(k) {
     const key = v.str(k).toLowerCase();
     if (!WALLETS[key]) throw bad('INVALID_WALLET', 'Ví không được hỗ trợ');
     return key;
 }
 
+/** Tổng tiền đã nạp vào 1 ví trong hôm nay (giờ Việt Nam), cộng từ sổ giao dịch. */
 async function usedToday(client, userId, wallet) {
     const acc = (await client.query('SELECT id FROM accounts WHERE user_id = $1', [userId])).rows[0];
     const r = await client.query(
@@ -35,6 +45,7 @@ async function usedToday(client, userId, wallet) {
     return r.rows[0].used;
 }
 
+/** Thông tin liên kết trả cho app, kèm số đã dùng hôm nay. */
 async function linkJson(client, l) {
     return {
         wallet: l.wallet, name: WALLETS[l.wallet], walletPhone: l.wallet_phone, dailyLimit: l.daily_limit, enabled: l.enabled,
@@ -42,6 +53,7 @@ async function linkJson(client, l) {
     };
 }
 
+/** Liên kết đang còn hiệu lực của mình với 1 ví, chưa liên kết thì báo 404. */
 async function myLink(userId, wallet, client = db) {
     const r = await client.query(`SELECT * FROM wallet_links WHERE user_id = $1 AND wallet = $2 AND status = 'linked'`, [userId, wallet]);
     if (!r.rows.length) throw notFound('Ví chưa được liên kết');
@@ -94,7 +106,9 @@ router.post('/', wrap(async (req, res) => {
     res.status(201).json({ link: await linkJson(db, link) });
 }));
 
-// PATCH /wallets/:wallet — đổi hạn mức / tạm khoá ví
+// PATCH /wallets/:wallet — đổi hạn mức / tạm khoá ví. Đổi hạn mức (dailyLimit) phải kèm pinToken, vì nâng hạn mức là
+// mở đường cho tiền ra khỏi tài khoản nhiều hơn; app hỏi PIN thôi thì chưa đủ, gọi thẳng API vẫn đổi được. Tạm khoá /
+// mở lại (enabled) không cần PIN: khoá là thao tác tự bảo vệ, còn mở lại thì lúc nạp tiền vẫn bị hỏi PIN
 router.patch('/:wallet', wrap(async (req, res) => {
     const l = await myLink(req.user.id, walletKey(req.params.wallet));
     const sets = [];
@@ -102,6 +116,8 @@ router.patch('/:wallet', wrap(async (req, res) => {
     if (req.body.dailyLimit !== undefined) {
         const limit = Number(req.body.dailyLimit);
         if (!LIMITS.includes(limit)) throw bad('INVALID_LIMIT', 'Hạn mức không hợp lệ');
+        // Kiểm tra giá trị xong mới tiêu pinToken, để gửi sai hạn mức không làm mất lượt nhập PIN
+        pin.consume(req.user, req.body.pinToken);
         params.push(limit);
         sets.push(`daily_limit = $${params.length}`);
     }
@@ -126,7 +142,12 @@ router.delete('/:wallet', wrap(async (req, res) => {
     res.json({ ok: true });
 }));
 
-/** Nạp tiền vào ví (trừ tài khoản) hoặc rút tiền từ ví về (cộng tài khoản). */
+/**
+ * Nạp tiền vào ví (direction 'out': trừ tài khoản) hoặc rút tiền từ ví về (direction 'in': cộng tài khoản). Cần
+ * pinToken.
+ * Chỉ chiều nạp mới bị kiểm tra hạn mức ví, số dư và hạn mức ngày của tài khoản. Chiều rút về là tiền vào nên không
+ * giới hạn (và vì là mô phỏng nên không kiểm tra số dư bên ví).
+ */
 async function move(req, res, direction) {
     const u = req.user;
     const wallet = walletKey(req.params.wallet);
@@ -143,6 +164,7 @@ async function move(req, res, direction) {
                 throw bad('WALLET_LIMIT', `Vượt hạn mức ví hôm nay (đã dùng ${money(used)} / ${money(l.daily_limit)} VND)`, { usedToday: used });
             }
             if (acc.balance < amount) throw bad('INSUFFICIENT_BALANCE', `Số dư không đủ (khả dụng ${money(acc.balance)} VND)`, { balance: acc.balance });
+            await limits.check(c, u, acc.id, amount);
         }
         const tx = await ledger.post(c, acc, {
             code: txCode('WL'), direction, amount, type: 'wallet', channel: 'wallet',
@@ -156,6 +178,7 @@ async function move(req, res, direction) {
     res.status(201).json({ transaction: ledger.toJson(result.tx), balance: result.balance });
 }
 
+// POST /wallets/:wallet/topup và /withdraw — body: amount, pinToken
 router.post('/:wallet/topup', wrap((req, res) => move(req, res, 'out')));
 router.post('/:wallet/withdraw', wrap((req, res) => move(req, res, 'in')));
 

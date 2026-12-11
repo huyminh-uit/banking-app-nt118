@@ -1,6 +1,12 @@
 /**
- * API cho nhân viên ngân hàng (web quản trị), gắn tại /api/v1/admin.
- * Thứ tự: đăng nhập (công khai) → kiểm tra phiên → các nhóm nghiệp vụ (mỗi API tự kiểm tra quyền theo chức danh).
+ * API cho nhân viên ngân hàng (web nội bộ), gắn tại /api/v1/admin. File này là điểm vào: lắp các nhóm nghiệp vụ lại,
+ * và tự chứa 2 nhóm dùng chung là trang Tổng quan và Hàng chờ phê duyệt.
+ * Thứ tự router.use là 3 lớp cửa:
+ * 1. staffAuth.router: các API đăng nhập, không cần phiên.
+ * 2. staffAuth.requireStaff: từ đây trở xuống bắt buộc có phiên làm việc hợp lệ, req.staff là nhân viên đang gọi.
+ * 3. Từng API tự khai quyền cần có bằng can('...') theo bảng phân quyền trong rbac.js.
+ * Thêm nhóm API mới cho web nội bộ: tạo file trong src/admin/, export router rồi thêm 1 dòng router.use ở cuối file
+ * này.
  */
 const express = require('express');
 const db = require('../db');
@@ -20,6 +26,11 @@ router.use(staffAuth.authed);
 
 // ===================== Tổng quan (mỗi chức danh thấy phần việc của mình) =====================
 
+// GET /admin/dashboard — số liệu trang Tổng quan. Mỗi chức danh chỉ nhận phần việc của mình: khối nào cũng bọc trong
+// has(s, 'quyền'), không có quyền thì trường đó không xuất hiện trong JSON và web tự ẩn ô tương ứng. todo = việc đang
+// chờ mình xử lý; phần còn lại là số liệu tổng quát.
+// Hồ sơ vay / thẻ đã được lập tờ trình (đang chờ người duyệt) thì không còn tính là việc của chuyên viên thẩm định
+// nữa, nên có điều kiện NOT EXISTS approvals
 router.get('/dashboard', wrap(async (req, res) => {
     const s = req.staff;
     const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -44,6 +55,7 @@ router.get('/dashboard', wrap(async (req, res) => {
         todo.cases = c.open;
         todo.casesOverdue = c.overdue;
     }
+    if (has(s, 'credit.appraise')) todo.cardsOverdue = (await one(`SELECT COUNT(*)::int AS n FROM card_statements WHERE status = 'overdue'`)).n;
     if (has(s, 'alerts.view')) todo.alerts = (await one(`SELECT COUNT(*)::int AS n FROM alerts WHERE status = 'open'`)).n;
     if (has(s, 'chat.handle')) todo.chats = (await one(`SELECT COUNT(*)::int AS n FROM chat_threads WHERE status = 'open' AND unread_staff > 0`)).n;
 
@@ -76,6 +88,8 @@ router.get('/dashboard', wrap(async (req, res) => {
 
 // ===================== Hàng chờ phê duyệt =====================
 
+// GET /admin/approvals?status=&type=&mine=1 — hàng chờ phê duyệt. Yêu cầu đang chờ xếp cũ trước (ai tới trước xử lý
+// trước), đã xử lý thì mới nhất trước
 router.get('/approvals', can('approvals.decide', 'approvals.own'), wrap(async (req, res) => {
     const { limit, offset } = page(req, 30);
     const where = [];
@@ -98,6 +112,7 @@ router.get('/approvals', can('approvals.decide', 'approvals.own'), wrap(async (r
     res.json({ items: r.rows.map((a) => approvals.toJson(a, req.staff)), total, types: approvals.TYPES });
 }));
 
+/** Lấy 1 yêu cầu theo id. Người không có quyền duyệt chỉ xem được yêu cầu do chính mình lập. */
 async function loadApproval(req) {
     const a = (await db.query(`${approvals.SELECT} WHERE a.id = $1`, [intParam(req.params.id)])).rows[0];
     if (!a) throw notFound('Không tìm thấy yêu cầu');
@@ -105,10 +120,13 @@ async function loadApproval(req) {
     return a;
 }
 
+// GET /admin/approvals/:id — chi tiết 1 yêu cầu
 router.get('/approvals/:id', can('approvals.decide', 'approvals.own'), wrap(async (req, res) => {
     res.json(approvals.toJson(await loadApproval(req), req.staff));
 }));
 
+// POST /admin/approvals/:id/approve và /reject — người duyệt quyết định. Toàn bộ kiểm tra (không tự duyệt, đúng cấp)
+// và việc thực hiện nằm trong approvals.decide()
 router.post('/approvals/:id/approve', can('approvals.decide'), wrap(async (req, res) => {
     const out = await approvals.decide(req, intParam(req.params.id), true, req.body.note);
     res.json({ ok: true, result: out.result });
@@ -132,6 +150,7 @@ router.use(require('./customers').router);
 router.use(require('./ekyc').router);
 router.use(require('./credit').router);
 router.use(require('./ops').router);
+router.use(require('./promotions').router);
 router.use(require('./cases').router);
 router.use(require('./alerts').router);
 router.use(require('./reports').router);

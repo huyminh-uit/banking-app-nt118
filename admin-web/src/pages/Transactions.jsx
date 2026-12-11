@@ -1,9 +1,19 @@
+/**
+ * Tra cứu giao dịch toàn hệ thống theo từ khoá, loại, chiều tiền, khoảng ngày, số tiền tối thiểu; xuất kết quả ra
+ * CSV. Chỉ xem, không sửa được gì ở trang này (giao dịch đã ghi sổ thì không sửa, sai thì xử lý bằng hoàn tiền qua
+ * phiếu tra soát).
+ */
 import React, { useState } from 'react';
 import { api, download } from '../api.js';
 import { money, vnd, dateTime, TX_TYPE, todayVN } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Button, Pager, Badge, toast, useLoad } from '../ui.jsx';
 import Icon from '../icons.jsx';
 
+/**
+ * f là các ô lọc đang gõ, query là bộ lọc đã bấm Tìm. qs ghép các ô có giá trị thành chuỗi tham số, dùng chung cho cả
+ * tải danh sách lẫn xuất CSV nên file xuất ra luôn đúng với cái đang lọc trên màn hình. Mỗi lần xuất server ghi 1
+ * dòng EXPORT_TRANSACTIONS vào nhật ký.
+ */
 export default function Transactions() {
     const [f, setF] = useState({ q: '', type: '', direction: '', from: '', to: '', min: '' });
     const [query, setQuery] = useState(f);

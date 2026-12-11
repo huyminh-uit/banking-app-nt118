@@ -20,13 +20,17 @@ import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Steps;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 64 → 65 → 66: xác nhận thông tin thẻ, nhập PIN, mở thẻ thành công. */
+/**
+ * Màn 64 → 65 → 66: xem lại thông tin thẻ sắp mở, tick đồng ý điều khoản, nhập PIN rồi gọi server mở thẻ (POST
+ * /cards). Thành công thì sang màn kết quả có hình thẻ mới.
+ */
 public class OpenCardConfirmActivity extends AppCompatActivity {
 
     private static final String EXTRA_PHYSICAL = "physical";
     private static final String EXTRA_NAME = "name";
     private static final String EXTRA_ADDRESS = "address";
 
+    /** Nhận thông tin đã nhập ở màn 63. */
     public static Intent intent(Context c, String key, boolean physical, String name, String address) {
         return new Intent(c, OpenCardConfirmActivity.class)
                 .putExtra(CardProductActivity.EXTRA_KEY, key)
@@ -39,6 +43,7 @@ public class OpenCardConfirmActivity extends AppCompatActivity {
     private boolean physical;
     private String address;
 
+    /** Hiện thẻ mẫu với tên vừa nhập và các dòng xác nhận. Nút Xác nhận chỉ bật khi đã tick đồng ý. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -73,6 +78,7 @@ public class OpenCardConfirmActivity extends AppCompatActivity {
         btn.setOnClickListener(v -> askPin());
     }
 
+    /** Nhập đúng PIN thì mở thẻ. Lỗi từ server đã được Cards.open hiện Toast. */
     private void askPin() {
         PinSheet.show(this, "Xác nhận mở " + type.fullName, new PinSheet.Listener() {
             @Override
@@ -95,13 +101,18 @@ public class OpenCardConfirmActivity extends AppCompatActivity {
         });
     }
 
+    /** Khoá nút trong lúc chờ server. */
     private void btnBusy(boolean busy) {
         MaterialButton btn = findViewById(R.id.btnNext);
         btn.setEnabled(!busy);
         btn.setText(busy ? "Đang mở thẻ…" : "Xác nhận");
     }
 
-    /** Màn 66: mở thẻ thành công. */
+    /**
+     * Màn 66: mở thẻ thành công. Dùng ResultActivity với hình thẻ; nút phụ mở thẳng màn chi tiết thẻ (truyền tên
+     * lớp qua openClass).
+     * setResult(RESULT_OK) để màn 63 và màn giới thiệu thẻ phía sau tự đóng theo.
+     */
     private void done() {
 
         ResultActivity.Spec s = new ResultActivity.Spec();

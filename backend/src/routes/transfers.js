@@ -1,3 +1,10 @@
+/**
+ * Chuyển tiền (POST /transfers) và tra tên người nhận (GET /accounts/lookup). Đây là luồng quan trọng nhất của hệ
+ * thống, đọc kỹ phần comment trong POST / trước khi sửa.
+ * Chuyển nội bộ: trừ người gửi và cộng người nhận trong cùng 1 transaction. Chuyển sang ngân hàng khác là mô phỏng:
+ * tên chủ tài khoản tra trong bảng external_accounts (dữ liệu mẫu), tiền chỉ trừ ở phía người gửi và ghi kênh
+ * napas247, không có kết nối NAPAS thật.
+ */
 const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
@@ -11,7 +18,8 @@ const { money, startOfTodayVN, txCode, upperNoAccent } = require('../utils/forma
 const { bad, forbidden, notFound } = require('../utils/errors');
 const { requireAuth } = require('../middleware/auth');
 const { wrap } = require('../middleware/error');
-const { effectiveDaily, PER_TRANSACTION, FACE_THRESHOLD } = require('./me');
+const limits = require('../services/limits');
+const { PER_TRANSACTION, FACE_THRESHOLD } = require('./me');
 
 const INTERNAL = 'BAPP';
 const MIN_AMOUNT = 10000;
@@ -19,6 +27,7 @@ const MIN_AMOUNT = 10000;
 const router = express.Router();
 router.use(requireAuth);
 
+/** Tài khoản thanh toán của người dùng (mỗi người đúng 1 tài khoản). */
 async function myAccount(client, userId) {
     return (await client.query('SELECT * FROM accounts WHERE user_id = $1', [userId])).rows[0];
 }
@@ -42,6 +51,8 @@ async function findReceiver(bankCode, accountNo) {
 // GET /accounts/lookup?bankCode=BAPP&accountNo=1122334455
 const lookupRouter = express.Router();
 lookupRouter.use(requireAuth);
+// Trả tên chủ tài khoản để app hiện cho người dùng soát trước khi chuyển. isOwn = true nếu là tài khoản của chính
+// mình (app chặn chuyển cho bản thân)
 lookupRouter.get('/lookup', wrap(async (req, res) => {
     const bankCode = v.str(req.query.bankCode).toUpperCase() || INTERNAL;
     const accountNo = v.digits(req.query.accountNo);
@@ -59,7 +70,17 @@ lookupRouter.get('/lookup', wrap(async (req, res) => {
 
 /**
  * POST /transfers — chuyển tiền.
- * body: bankCode, accountNo, amount, note, pinToken, faceToken (bắt buộc khi > 10 triệu), idempotencyKey
+ * body: bankCode, accountNo, amount, note, pinToken, faceToken (bắt buộc khi > 10 triệu), idempotencyKey.
+ * Thứ tự xử lý, mỗi bước đều có lý do:
+ * 1. Chống gửi trùng: cùng idempotencyKey thì trả lại giao dịch cũ, không làm gì thêm. Kiểm tra TRƯỚC cả PIN vì khi
+ * app gửi lại do rớt mạng thì pinToken của lần đầu đã bị tiêu rồi.
+ * 2. Kiểm tra dữ liệu: số tiền, ngân hàng, người nhận tồn tại, không phải chính mình.
+ * 3. Tiêu faceToken (nếu trên 10 triệu) rồi mới tiêu pinToken.
+ * 4. Trong 1 transaction: khoá tài khoản → kiểm tra trạng thái, số dư, hạn mức ngày → ghi sổ dòng tiền ra (và dòng
+ * tiền vào nếu người nhận ở trong hệ thống) → tạo thông báo cho cả 2 bên. Lỗi ở bất kỳ đâu là ROLLBACK hết, không có
+ * chuyện trừ bên này mà chưa cộng bên kia.
+ * 5. Hai request cùng idempotencyKey tới gần như cùng lúc: cả 2 đều qua được bước 1, nhưng cột idempotency_key có
+ * ràng buộc UNIQUE nên request ghi sau bị PostgreSQL từ chối (mã 23505) và được trả về giao dịch của request trước.
  */
 router.post('/', wrap(async (req, res) => {
     const u = req.user;
@@ -109,14 +130,7 @@ router.post('/', wrap(async (req, res) => {
         if (from.balance < amount) {
             throw bad('INSUFFICIENT_BALANCE', `Số dư không đủ (khả dụng ${money(from.balance)} VND)`, { balance: from.balance });
         }
-        const daily = effectiveDaily(u);
-        const used = await ledger.usedToday(c, from.id, startOfTodayVN());
-        if (used + amount > daily) {
-            const msg = u.ekyc_status === 'verified'
-                ? `Bạn đã dùng ${money(used)} / ${money(daily)} VND hạn mức hôm nay. Có thể tăng hạn mức ở Cá nhân → Hạn mức chuyển tiền.`
-                : `Tài khoản chưa xác thực CCCD nên chỉ chuyển tối đa ${money(daily)} VND/ngày (đã dùng ${money(used)} VND).`;
-            throw bad('E61', msg, { usedToday: used, daily });
-        }
+        await limits.check(c, u, from.id, amount);
 
         const ref = crypto.randomUUID();
         const code = txCode();

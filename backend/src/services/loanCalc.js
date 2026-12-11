@@ -25,6 +25,9 @@ function firstDue(from = new Date()) {
     return `${y}-${String(m).padStart(2, '0')}-${String(PAY_DAY).padStart(2, '0')}`;
 }
 
+/**
+ * Cộng k tháng vào ngày 'YYYY-MM-DD', giữ nguyên ngày trong tháng (ngày trả nợ luôn là 15 nên tháng nào cũng có).
+ */
 function addMonths(isoDate, k) {
     const [y, m, d] = isoDate.split('-').map(Number);
     const t = (m - 1) + k;
@@ -33,6 +36,17 @@ function addMonths(isoDate, k) {
     return `${yy}-${String(mm).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+/**
+ * Lập lịch trả nợ: mảng các kỳ {index, dueDate, principal, interest, total}. r là lãi suất 1 tháng.
+ * - declining (dư nợ giảm dần): gốc mỗi kỳ = tiền vay / số tháng; lãi kỳ nào tính trên dư nợ còn lại của kỳ đó nên
+ * giảm dần.
+ * - equal (trả đều): tổng mỗi kỳ là pmt = P × r / (1 − (1 + r)^(−n)); gốc của kỳ = pmt − lãi của kỳ, nên gốc tăng
+ * dần.
+ * Mọi con số làm tròn tới đồng. Kỳ cuối không tính theo công thức mà trả đúng phần gốc còn lại (amount − tổng gốc đã
+ * xếp), để tổng gốc các kỳ luôn bằng đúng số tiền vay, không thừa thiếu vài đồng do làm tròn.
+ * first = null (lúc hồ sơ chưa giải ngân) thì các kỳ chưa có ngày đến hạn.
+ * Công thức phải giữ giống Loans.schedule() bên app, vì app dùng nó để cho khách xem trước.
+ */
 function schedule(amount, months, ratePerYear, method, first) {
     const r = ratePerYear / 100 / 12;
     const equal = method === 'equal';

@@ -1,9 +1,19 @@
+/**
+ * Duyệt hồ sơ định danh eKYC: nhân viên so thông tin khách khai với ảnh CCCD 2 mặt và ảnh chân dung, rồi duyệt hoặc
+ * từ chối kèm lý do. Phía server: backend/src/admin/ekyc.js.
+ */
 import React, { useEffect, useState } from 'react';
 import { api, imageUrl } from '../api.js';
 import { go } from '../route.js';
 import { dateTime, date, ago, EKYC } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Rows, StatusBadge, Badge, Button, Tabs, ReasonModal, Confirm, Modal, Note, toast, useLoad } from '../ui.jsx';
 
+/**
+ * 1 ảnh của hồ sơ (mặt trước, mặt sau, chân dung), bấm vào để phóng to. Ảnh giấy tờ không có đường dẫn công khai nên
+ * phải tải bằng fetch kèm token thành blob rồi mới gán cho thẻ img (thẻ img tự nó không gửi được header
+ * Authorization).
+ * Khi rời trang phải revokeObjectURL, không thì trình duyệt giữ ảnh trong bộ nhớ tới lúc đóng tab.
+ */
 function Photo({ id, kind, label }) {
     const [src, setSrc] = useState(null);
     const [zoom, setZoom] = useState(false);
@@ -22,6 +32,10 @@ function Photo({ id, kind, label }) {
     );
 }
 
+/**
+ * Chi tiết 1 hồ sơ. Dòng "Máy kiểm tra ảnh chân dung" là kết quả server tự dò khuôn mặt lúc khách nộp, chỉ để tham
+ * khảo; người duyệt vẫn phải tự nhìn ảnh. Từ chối thì lý do được gửi cho khách để chụp và nộp lại.
+ */
 function Detail({ id }) {
     const { data: e, error, loading, reload } = useLoad(() => api('/ekyc/' + id), [id]);
     const [dialog, setDialog] = useState(null);
@@ -77,6 +91,10 @@ function Detail({ id }) {
     );
 }
 
+/**
+ * Danh sách hồ sơ theo trạng thái, mặc định là hàng chờ duyệt. counts là số việc chờ App đã lấy sẵn, dùng để hiện số
+ * trên thẻ.
+ */
 function List({ counts }) {
     const [status, setStatus] = useState('pending');
     const { data, error, loading } = useLoad(() => api('/ekyc?status=' + status), [status]);
@@ -100,6 +118,7 @@ function List({ counts }) {
     );
 }
 
+/** #/ekyc là danh sách, #/ekyc/5 là hồ sơ 5. */
 export default function Ekyc({ param, counts }) {
     return param ? <Detail id={param} /> : <List counts={counts} />;
 }

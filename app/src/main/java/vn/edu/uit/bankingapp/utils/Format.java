@@ -4,6 +4,10 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Locale;
 
+/**
+ * Định dạng tiền và thời gian để hiển thị, dùng ở khắp các màn. Tiền viết kiểu Việt Nam (dấu chấm ngăn hàng
+ * nghìn), giờ luôn đổi từ giờ UTC của server sang giờ Việt Nam.
+ */
 public class Format {
 
     private static final DecimalFormat MONEY;

@@ -1,8 +1,18 @@
+/**
+ * API /loans: sản phẩm vay, nộp hồ sơ, xem khoản vay + lịch trả nợ, trả kỳ, tất toán trước hạn, tự động trích nợ, huỷ
+ * hồ sơ. Kèm 2 hàm chạy nền (tự trích nợ, nhắc nợ) và hàm giải ngân mà web nội bộ gọi khi hồ sơ được duyệt.
+ * Vòng đời 1 khoản vay: pending (khách nộp hồ sơ) → nhân viên thẩm định → active (đã giải ngân, đang trả) → closed
+ * (trả hết). Ngoài ra pending → rejected (bị từ chối) hoặc cancelled (khách tự huỷ).
+ * Điểm cần nắm: lịch trả nợ KHÔNG lưu trong CSDL. Bảng loans chỉ lưu số tiền, kỳ hạn, lãi suất, cách trả, ngày kỳ đầu
+ * và đã trả mấy kỳ; mỗi lần cần là tính lại toàn bộ lịch bằng loanCalc.schedule(). Cùng đầu vào luôn ra cùng lịch nên
+ * không sợ lệch, và không phải cập nhật mấy chục dòng mỗi lần trả.
+ */
 const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
 const v = require('../utils/validate');
 const pin = require('../services/pin');
+const documents = require('./documents');
 const notify = require('../services/notify');
 const ledger = require('../services/ledger');
 const calc = require('../services/loanCalc');
@@ -19,6 +29,7 @@ router.use(requireAuth);
 
 const PREPAY_FEE = 0.01; // tất toán trước hạn: phí 1% dư nợ gốc
 
+/** Đưa ngày về dạng 'YYYY-MM-DD' theo giờ Việt Nam, nhận cả chuỗi lẫn Date. */
 function dateOnly(d) {
     if (!d) return null;
     if (typeof d === 'string') return d.slice(0, 10);
@@ -26,11 +37,17 @@ function dateOnly(d) {
     return vn.toISOString().slice(0, 10);
 }
 
+/** Hôm nay theo giờ Việt Nam, dạng 'YYYY-MM-DD'. */
 function todayVN() {
     return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-/** Tính các số liệu của khoản vay từ lịch trả nợ (kể cả số ngày quá hạn và lãi phạt của kỳ đang nợ). */
+/**
+ * Tính mọi số liệu hiện tại của khoản vay từ lịch trả nợ: dư nợ gốc còn lại, kỳ tiếp theo (dòng thứ paid_periods
+ * trong lịch), số ngày quá hạn, lãi phạt và nhóm nợ.
+ * Lãi phạt chỉ tính cho kỳ đang nợ = gốc của kỳ đó × lãi suất trong hạn × hệ số phạt × số ngày chậm / 365. Hệ số phạt
+ * là tham số loan.late_factor, đổi được trên web nội bộ (trang Tham số).
+ */
 function summary(l) {
     const rows = calc.schedule(l.amount, l.months, Number(l.rate), l.method, l.first_due ? dateOnly(l.first_due) : null);
     const remainingPrincipal = l.status === 'active' ? l.amount - l.paid_principal : 0;
@@ -42,6 +59,10 @@ function summary(l) {
     return { rows, remainingPrincipal, next, overdue: overdueDays > 0, overdueDays, lateFee, debtGroup: scoring.debtGroup(overdueDays) };
 }
 
+/**
+ * Đổi khoản vay sang JSON cho app. withRows = true thì kèm cả lịch trả nợ từng kỳ (dùng cho màn chi tiết; danh sách
+ * thì không cần). settleAmount = số tiền phải trả nếu tất toán ngay: gốc còn lại + phí 1%.
+ */
 function loanJson(l, withRows = false) {
     const s = summary(l);
     const out = {
@@ -57,6 +78,10 @@ function loanJson(l, withRows = false) {
     return out;
 }
 
+/**
+ * Lấy khoản vay theo mã hồ sơ, chỉ khi là của người đang đăng nhập. lock = true thì khoá dòng (dùng bên trong
+ * transaction trước khi trả nợ).
+ */
 async function myLoan(userId, code, client = db, lock = false) {
     const r = await client.query(`SELECT * FROM loans WHERE code = $1 AND user_id = $2${lock ? ' FOR UPDATE' : ''}`, [v.str(code), userId]);
     if (!r.rows.length) throw notFound('Không tìm thấy khoản vay');
@@ -80,7 +105,12 @@ router.get('/:code', wrap(async (req, res) => {
     res.json(loanJson(await myLoan(req.user.id, req.params.code), true));
 }));
 
-/** Chấm điểm hồ sơ theo dữ liệu hiện có của khách (dùng lúc nộp hồ sơ và khi nhân viên mở hồ sơ cũ chưa có điểm). */
+/**
+ * Gom dữ liệu hiện có của khách rồi chấm điểm hồ sơ bằng services/scoring.js: tiền trả hằng tháng của khoản đang xin,
+ * tiền đang phải trả cho các khoản vay khác, có đang quá hạn không, đã tất toán mấy khoản, tổng tiền gửi (tài khoản +
+ * sổ tiết kiệm), tuổi tài khoản.
+ * Dùng lúc nộp hồ sơ, và khi nhân viên mở hồ sơ cũ chưa có điểm.
+ */
 async function scoreFor(u, l) {
     const monthly = calc.schedule(l.amount, l.months, Number(l.rate), l.method, null)[0].total;
     const others = (await db.query(`SELECT * FROM loans WHERE user_id = $1 AND status IN ('active', 'closed')`, [u.id])).rows;
@@ -106,7 +136,7 @@ async function scoreFor(u, l) {
 /**
  * POST /loans — nộp hồ sơ vay (ký hợp đồng điện tử bằng OTP email: verifyToken purpose "confirm").
  * body: product, amount, months, method, purpose, income, job, reference, collateral (none|savings|realestate),
- *       savingsCode, business {name, field, taxCode, revenue}, verifyToken
+ *       savingsCode, business {name, field, taxCode, revenue}, documentIds [mã giấy tờ đã tải lên qua POST /documents], verifyToken
  */
 router.post('/', wrap(async (req, res) => {
     const u = req.user;
@@ -160,6 +190,8 @@ router.post('/', wrap(async (req, res) => {
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
             [code, u.id, productKey, amount, months, rate, method, v.str(req.body.purpose).slice(0, 200) || null,
                 income, v.str(req.body.job).slice(0, 60) || null, collateral, biz, score]);
+        // Giấy tờ bắt buộc: vay tiêu dùng cần sao kê lương, vay kinh doanh cần giấy đăng ký hộ kinh doanh
+        await documents.attach(c, u.id, req.body.documentIds, { loanId: r.rows[0].id, required: [productKey === 'business' ? 'business_license' : 'salary'] });
         await notify.add(c, u.id, {
             type: 'system', icon: 'info', title: 'Đã nhận hồ sơ vay',
             body: `Hồ sơ ${code} (${money(amount)} VND, ${months} tháng) đang được thẩm định trong 1–2 ngày làm việc.`
@@ -169,7 +201,12 @@ router.post('/', wrap(async (req, res) => {
     res.status(201).json(loanJson(loan, true));
 }));
 
-/** Trả 1 kỳ (dùng cho người dùng bấm trả và cho tự trích nợ). Trả về khoản vay sau khi trả. */
+/**
+ * Trả 1 kỳ, dùng chung cho khách bấm trả và cho hệ thống tự trích nợ. Số tiền = gốc + lãi của kỳ + lãi phạt nếu đang
+ * quá hạn. Ghi sổ cái 1 dòng tiền ra rồi cộng dồn vào các cột đã trả của khoản vay; trả xong kỳ cuối thì khoản vay tự
+ * đóng.
+ * Nơi gọi phải truyền dòng loans đã khoá FOR UPDATE, không thì bấm 2 lần sẽ trả 2 kỳ. Trả về khoản vay sau khi trả.
+ */
 async function payPeriod(c, l, { auto = false } = {}) {
     const s = summary(l);
     if (!s.next) throw bad('NOTHING_DUE', 'Khoản vay đã trả hết');
@@ -207,7 +244,8 @@ router.post('/:code/pay', wrap(async (req, res) => {
     res.json(loanJson(l, true));
 }));
 
-// POST /loans/:code/settle — tất toán trước hạn: trả toàn bộ dư nợ gốc + phí 1%
+// POST /loans/:code/settle — tất toán trước hạn (cần PIN): trả toàn bộ dư nợ gốc còn lại + phí 1% trên số đó, không
+// phải trả lãi các kỳ chưa tới. Phí được cộng vào cột paid_interest để báo cáo thu lãi / phí tính được
 router.post('/:code/settle', wrap(async (req, res) => {
     const l0 = await myLoan(req.user.id, req.params.code);
     if (l0.status !== 'active') throw bad('LOAN_NOT_ACTIVE', 'Khoản vay chưa giải ngân hoặc đã tất toán');
@@ -250,7 +288,11 @@ router.post('/:code/cancel', wrap(async (req, res) => {
     res.json(loanJson(r.rows[0]));
 }));
 
-/** Giải ngân (nhân viên duyệt): cộng tiền vào tài khoản, bắt đầu tính lịch trả nợ. */
+/**
+ * Giải ngân: cộng tiền vay vào tài khoản khách (qua sổ cái), chuyển khoản vay sang active và chốt ngày kỳ đầu (ngày
+ * 15 tháng sau). Chỉ được gọi từ luồng duyệt 2 lớp của web nội bộ (admin/approvals.js), trong transaction của bên đó.
+ * Khoá dòng hồ sơ và kiểm tra còn pending để không giải ngân 2 lần.
+ */
 async function disburse(c, loanId, staff) {
     const l = (await c.query('SELECT * FROM loans WHERE id = $1 FOR UPDATE', [loanId])).rows[0];
     if (!l) throw notFound('Không tìm thấy hồ sơ vay');
@@ -269,7 +311,12 @@ async function disburse(c, loanId, staff) {
     return r.rows[0];
 }
 
-/** Tự động trích nợ các kỳ đến hạn (chạy định kỳ). Không đủ tiền thì nhắc người dùng, lần sau thử lại. */
+/**
+ * Chạy mỗi giờ: tự trích nợ các kỳ đã đến hạn của những khoản vay bật tự động trích nợ. Mỗi khoản 1 transaction
+ * riêng.
+ * Không đủ tiền thì nhắc khách (tối đa 1 lần mỗi ngày, kiểm tra bằng cách tìm thông báo cùng tiêu đề trong 24 giờ
+ * qua) và lần chạy sau thử lại; trong lúc đó kỳ nợ bắt đầu bị tính lãi phạt theo ngày.
+ */
 async function autoDebitDue() {
     const today = todayVN();
     const due = await db.query(`SELECT * FROM loans WHERE status = 'active' AND auto_debit = true`);
@@ -296,7 +343,12 @@ async function autoDebitDue() {
     return paid;
 }
 
-/** Nhắc nợ: trước hạn 3 ngày nhắc 1 lần, quá hạn thì mỗi tuần nhắc 1 lần (chạy định kỳ). */
+/**
+ * Chạy mỗi giờ: nhắc nợ. Trước hạn 3 ngày nhắc 1 lần; đã quá hạn thì mỗi tuần nhắc 1 lần.
+ * Chống nhắc trùng bằng cột reminded_for: lưu 1 "khoá" mô tả lần nhắc gần nhất, dạng "<số kỳ đã trả>:pre" hoặc "<số
+ * kỳ đã trả>:late:<tuần quá hạn thứ mấy>". Khoá của lần này trùng khoá đã lưu thì bỏ qua. Trả xong 1 kỳ thì số kỳ đổi
+ * → khoá đổi → kỳ sau lại được nhắc.
+ */
 async function remindDue() {
     const today = todayVN();
     const rows = (await db.query(`SELECT * FROM loans WHERE status = 'active'`)).rows;

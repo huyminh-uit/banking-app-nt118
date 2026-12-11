@@ -23,7 +23,15 @@ function simulatedCic(idNumber) {
 }
 
 /**
- * f: { income, monthlyPayment, otherMonthly, accountAgeDays, liquid, amount, closedLoans, overdueNow, collateral, idNumber }
+ * Chấm điểm 1 hồ sơ vay trên thang 100, gồm 6 tiêu chí (điểm tối đa trong ngoặc): tỷ lệ trả nợ / thu nhập DTI (35),
+ * thời gian là khách hàng (15), tiền gửi so với khoản vay (15), lịch sử trả nợ tại ngân hàng (15), nhóm nợ CIC giả
+ * lập (10), tài sản đảm bảo (10).
+ * Xếp hạng: A từ 80, B từ 65, C từ 50, D từ 35, còn lại E. Có 2 điều kiện loại trực tiếp đè lên điểm số: nợ xấu CIC
+ * từ nhóm 3 → hạng E; đang quá hạn tại ngân hàng → tối đa hạng D.
+ * Trả về tổng điểm, hạng, câu khuyến nghị và bảng điểm từng tiêu chí (factors) để nhân viên thấy vì sao ra điểm đó.
+ * Kết quả chỉ để tham khảo: duyệt hay từ chối vẫn do người quyết định.
+ * f: { income, monthlyPayment, otherMonthly, accountAgeDays, liquid, amount, closedLoans, overdueNow, collateral,
+ * idNumber }
  */
 function score(f) {
     const factors = [];

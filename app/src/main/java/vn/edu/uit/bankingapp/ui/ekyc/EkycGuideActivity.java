@@ -25,6 +25,7 @@ public class EkycGuideActivity extends AppCompatActivity {
         c.startActivity(new Intent(c, sent ? EkycStatusActivity.class : EkycGuideActivity.class));
     }
 
+    /** Hiện 3 bước sẽ làm. Bấm Bắt đầu thì sang quét QR trên CCCD (màn 13) và đóng màn hướng dẫn. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -44,6 +45,7 @@ public class EkycGuideActivity extends AppCompatActivity {
         });
     }
 
+    /** 1 dòng hướng dẫn gồm biểu tượng, tiêu đề, mô tả. */
     private void addStep(LinearLayout parent, int icon, String title, String sub) {
         View row = getLayoutInflater().inflate(R.layout.item_step_row, parent, false);
         ImageView iv = row.findViewById(R.id.ivIcon);

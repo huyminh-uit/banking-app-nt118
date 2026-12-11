@@ -20,10 +20,15 @@ const images = multer({
     }
 });
 
+/** File JPEG luôn bắt đầu bằng 2 byte FF D8. */
 function isJpeg(buf) {
     return buf && buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8;
 }
 
+/**
+ * JPEG hoặc PNG (PNG bắt đầu bằng 8 byte cố định 89 50 4E 47 0D 0A 1A 0A). Kiểm tra theo nội dung thật, vì đuôi file
+ * và Content-Type là do máy khách tự khai.
+ */
 function isImage(buf) {
     return isJpeg(buf) || (buf && buf.length > 8 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])));
 }

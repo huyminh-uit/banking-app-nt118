@@ -1,3 +1,12 @@
+/**
+ * API /cards: thẻ của khách hàng. Mở thẻ ghi nợ, xem số thẻ, khoá / mở khoá, bật tắt từng quyền, báo mất, cấp lại,
+ * đặt PIN thẻ, dư nợ và trả nợ thẻ tín dụng, nộp hồ sơ thẻ tín dụng.
+ * Thẻ ghi nợ (napas, visa) mở được ngay. Thẻ tín dụng (platinum) phải nộp hồ sơ, nhân viên duyệt trên web nội bộ
+ * (admin/credit.js + admin/approvals.js) rồi thẻ mới được phát hành bằng hàm issue() ở đây.
+ * Mỗi người tối đa 1 thẻ đang dùng cho mỗi loại (CSDL có chỉ mục UNIQUE; trùng thì lỗi 23505).
+ * Số thẻ là số giả do hệ thống tự sinh: đúng đầu số của từng loại và đúng số kiểm tra Luhn, nhưng không phải thẻ
+ * thật.
+ */
 const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
@@ -5,6 +14,8 @@ const db = require('../db');
 const v = require('../utils/validate');
 const pin = require('../services/pin');
 const notify = require('../services/notify');
+const credit = require('../services/credit');
+const documents = require('./documents');
 const { money } = require('../utils/format');
 const { bad, forbidden, notFound, conflict } = require('../utils/errors');
 const { requireAuth } = require('../middleware/auth');
@@ -21,7 +32,11 @@ const PRODUCTS = {
 };
 const MIN_CREDIT_INCOME = 5000000;
 
-/** Số kiểm tra Luhn (chữ số cuối của số thẻ). */
+/**
+ * Số kiểm tra Luhn = chữ số cuối cùng của số thẻ, tính từ 15 số đầu. Cách tính: đi từ phải sang trái, cứ cách 1 số
+ * thì nhân đôi (ra trên 9 thì trừ 9), cộng tất cả lại; số kiểm tra là số cần thêm để tổng chia hết cho 10. Nhờ nó gõ
+ * sai 1 chữ số là phát hiện được ngay.
+ */
 function luhnDigit(partial) {
     let sum = 0;
     for (let i = 0; i < partial.length; i++) {
@@ -35,12 +50,14 @@ function luhnDigit(partial) {
     return String((10 - (sum % 10)) % 10);
 }
 
+/** n chữ số ngẫu nhiên (dùng crypto, không dùng Math.random cho số thẻ / CVV). */
 function randomDigits(n) {
     let s = '';
     while (s.length < n) s += crypto.randomInt(0, 10);
     return s;
 }
 
+/** Số thẻ 16 số: đầu số của loại thẻ + phần ngẫu nhiên + số kiểm tra Luhn. Trùng số đã có thì sinh lại. */
 async function newNumber(client, bin) {
     for (;;) {
         const partial = bin + randomDigits(15 - bin.length);
@@ -77,10 +94,12 @@ async function ensureDefault(userId) {
     }
 }
 
+/** Che số thẻ, chỉ để lộ 4 số đầu và 4 số cuối. */
 function masked(number) {
     return number.slice(0, 4) + ' •••• •••• ' + number.slice(12);
 }
 
+/** Thông tin thẻ trả cho app. Không bao giờ kèm số thẻ đầy đủ và CVV; muốn xem phải gọi /reveal kèm PIN. */
 function cardJson(c) {
     return {
         id: c.id, product: c.product, name: PRODUCTS[c.product].name, credit: PRODUCTS[c.product].credit,
@@ -91,6 +110,7 @@ function cardJson(c) {
     };
 }
 
+/** Hồ sơ thẻ tín dụng trả cho app. */
 function appJson(a) {
     if (!a) return null;
     return {
@@ -99,12 +119,14 @@ function appJson(a) {
     };
 }
 
+/** Lấy thẻ theo id, chỉ khi là thẻ của người đang đăng nhập (thẻ người khác cũng báo không tìm thấy). */
 async function myCard(userId, id, client = db) {
     const r = await client.query('SELECT * FROM cards WHERE id = $1 AND user_id = $2', [parseInt(id, 10) || 0, userId]);
     if (!r.rows.length) throw notFound('Không tìm thấy thẻ');
     return r.rows[0];
 }
 
+/** Thẻ đã báo mất hoặc đã đóng thì chặn mọi thao tác (trừ cấp lại). */
 function mustBeUsable(card) {
     if (card.status === 'lost') throw forbidden('CARD_LOST', 'Thẻ đã báo mất, không thể thao tác');
     if (card.status === 'closed') throw forbidden('CARD_CLOSED', 'Thẻ đã đóng');
@@ -209,7 +231,9 @@ router.post('/:id/report-lost', wrap(async (req, res) => {
     res.json({ card: cardJson(r) });
 }));
 
-// POST /cards/:id/reissue — cấp lại thẻ mới (số thẻ mới) cho thẻ đã báo mất
+// POST /cards/:id/reissue — cấp lại thẻ mới (số thẻ mới) cho thẻ đã báo mất, cần PIN. Đóng thẻ cũ rồi phát hành thẻ
+// mới cùng loại trong 1 transaction. Với thẻ tín dụng, hạn mức, dư nợ, giao dịch và sao kê được chuyển hết sang thẻ
+// mới: mất thẻ không làm mất nợ
 router.post('/:id/reissue', wrap(async (req, res) => {
     const card = await myCard(req.user.id, req.params.id);
     if (card.status !== 'lost') throw bad('CARD_NOT_LOST', 'Chỉ cấp lại thẻ đã báo mất');
@@ -218,6 +242,9 @@ router.post('/:id/reissue', wrap(async (req, res) => {
         await c.query(`UPDATE cards SET status = 'closed', updated_at = now() WHERE id = $1`, [card.id]);
         const k = await issue(c, req.user.id, card.product, { physical: card.physical, creditLimit: card.credit_limit });
         if (card.credit_used > 0) await c.query('UPDATE cards SET credit_used = $1 WHERE id = $2', [card.credit_used, k.id]);
+        // Dư nợ, giao dịch và sao kê đi theo thẻ mới
+        await c.query('UPDATE card_transactions SET card_id = $2 WHERE card_id = $1', [card.id, k.id]);
+        await c.query('UPDATE card_statements SET card_id = $2 WHERE card_id = $1', [card.id, k.id]);
         return k;
     });
     res.status(201).json({ card: cardJson(fresh) });
@@ -235,7 +262,27 @@ router.put('/:id/pin', wrap(async (req, res) => {
     res.json({ ok: true });
 }));
 
-// POST /cards/credit-applications — nộp hồ sơ thẻ tín dụng
+// GET /cards/:id/credit — dư nợ, sao kê và giao dịch của thẻ tín dụng
+router.get('/:id/credit', wrap(async (req, res) => {
+    const card = await myCard(req.user.id, req.params.id);
+    if (!PRODUCTS[card.product].credit) throw bad('NOT_CREDIT', 'Thẻ này không phải thẻ tín dụng');
+    res.json(await credit.summary(card));
+}));
+
+// POST /cards/:id/repay — trả nợ thẻ tín dụng từ tài khoản thanh toán. body: amount, pinToken
+router.post('/:id/repay', wrap(async (req, res) => {
+    const card = await myCard(req.user.id, req.params.id);
+    if (!PRODUCTS[card.product].credit) throw bad('NOT_CREDIT', 'Thẻ này không phải thẻ tín dụng');
+    const amount = v.amount(req.body.amount);
+    if (amount < 10000 && amount < card.credit_used) throw bad('AMOUNT_TOO_SMALL', 'Số tiền thanh toán tối thiểu 10.000 VND');
+    pin.consume(req.user, req.body.pinToken);
+    const r = await db.tx((c) => credit.repay(c, req.user, card.id, amount));
+    res.status(201).json({ transaction: require('../services/ledger').toJson(r.tx), balance: r.balance, credit: await credit.summary(r.card) });
+}));
+
+// POST /cards/credit-applications — nộp hồ sơ thẻ tín dụng. Điều kiện: đã eKYC, thu nhập từ 5 triệu, hạn mức đề nghị
+// 10–100 triệu tròn triệu, chưa có thẻ tín dụng và không có hồ sơ nào đang chờ. Giấy tờ đã tải lên trước
+// (documentIds) được gắn vào hồ sơ trong cùng transaction, bắt buộc có sao kê lương
 router.post('/credit-applications', wrap(async (req, res) => {
     const u = req.user;
     if (u.ekyc_status !== 'verified') throw forbidden('EKYC_REQUIRED', 'Vui lòng xác thực CCCD trước khi mở thẻ tín dụng');
@@ -255,6 +302,7 @@ router.post('/credit-applications', wrap(async (req, res) => {
             `INSERT INTO credit_applications (code, user_id, income, income_source, job, requested_limit)
              VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
             [code, u.id, income, v.str(req.body.incomeSource).slice(0, 60) || null, v.str(req.body.job).slice(0, 100) || null, limit]);
+        await documents.attach(c, u.id, req.body.documentIds, { creditAppId: a.rows[0].id, required: ['salary'] });
         await notify.add(c, u.id, {
             type: 'system', icon: 'info', title: 'Đã nhận hồ sơ thẻ tín dụng',
             body: `Hồ sơ ${code} đang được xét duyệt, kết quả sẽ có trong 1–2 ngày làm việc.`

@@ -42,6 +42,13 @@ import vn.edu.uit.bankingapp.data.api.Api;
 import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.utils.Format;
 
+/**
+ * Màn phân tích chi tiêu bằng AI. Có 2 phần độc lập:
+ * - Thẻ ngân sách + các nhận xét (GET /insights): server tính từ giao dịch thật của tháng này và các tháng trước.
+ * - Hỏi đáp (POST /insights/ask): gõ hoặc nói câu hỏi về chi tiêu, server trả lời. Màn này chỉ hỏi về chi tiêu;
+ * hỏi chung về tài khoản, hạn mức, hoá đơn thì dùng Trợ lý AI ở Trung tâm hỗ trợ.
+ * Toàn bộ phần "thông minh" nằm ở server, app chỉ gửi câu hỏi và hiện câu trả lời.
+ */
 public class AiAnalysisActivity extends AppCompatActivity {
 
     private static final Locale VI = Locale.forLanguageTag("vi-VN");
@@ -59,6 +66,10 @@ public class AiAnalysisActivity extends AppCompatActivity {
     private LinearLayout chatList;
     private EditText edtAsk;
 
+    /**
+     * Tải nhận xét ngay khi vào màn và gắn 4 cách hỏi: 2 câu gợi ý, nút gửi, phím Gửi trên bàn phím, và nút micro
+     * (mở bộ nhận dạng giọng nói tiếng Việt của Android, máy không có thì báo).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -116,6 +127,12 @@ public class AiAnalysisActivity extends AppCompatActivity {
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
     }
 
+    /**
+     * Hiện thẻ ngân sách và danh sách nhận xét. Ngân sách do server gợi ý từ mức chi các tháng trước; tài khoản
+     * mới chưa có dữ liệu thì budget = 0 và chỉ hiện số đã chi.
+     * Mỗi nhận xét có 1 loại (kind) để chọn biểu tượng: check = đang ổn, savings = gợi ý tiết kiệm, còn lại = cảnh
+     * báo xu hướng.
+     */
     private void showInsights(Dto.Insights d) {
         ((TextView) findViewById(R.id.tvPeriod)).setText("Tháng " + d.month + "/" + d.year + " · cập nhật " + d.today + "/" + d.month);
         LinearProgressIndicator progress = findViewById(R.id.progressBudget);
@@ -145,6 +162,7 @@ public class AiAnalysisActivity extends AppCompatActivity {
         }
     }
 
+    /** 1 dòng nhận xét. */
     private void addInsight(LinearLayout parent, int icon, int color, int soft, String title, String desc) {
         View row = getLayoutInflater().inflate(R.layout.item_insight, parent, false);
         row.findViewById(R.id.iconBox).setBackgroundTintList(ColorStateList.valueOf(color(soft)));
@@ -156,6 +174,10 @@ public class AiAnalysisActivity extends AppCompatActivity {
         parent.addView(row);
     }
 
+    /**
+     * Gửi câu hỏi: vẽ bong bóng câu hỏi, vẽ sẵn bong bóng "AI đang trả lời…" rồi thay chữ trong đó bằng câu trả
+     * lời (hoặc thông báo lỗi) khi server phản hồi.
+     */
     private void send(String question) {
         String q = question.trim();
         if (q.isEmpty()) return;
@@ -174,6 +196,10 @@ public class AiAnalysisActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Tạo 1 bong bóng chat. Mảng 8 số của setCornerRadii là bán kính 4 góc theo thứ tự trái-trên, phải-trên,
+     * phải-dưới, trái-dưới, mỗi góc 2 số.
+     */
     private TextView addBubble(String text, boolean fromUser) {
         TextView tv = new TextView(this);
         tv.setText(text);
@@ -202,18 +228,22 @@ public class AiAnalysisActivity extends AppCompatActivity {
         return tv;
     }
 
+    /** Cuộn xuống cuối sau khi thêm bong bóng. */
     private void scrollToBottom() {
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
 
+    /** Viết tắt cho ContextCompat.getColor. */
     private int color(int res) {
         return ContextCompat.getColor(this, res);
     }
 
+    /** Đổi dp sang pixel. */
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    /** Huỷ các lệnh đang hẹn. */
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null); // tránh chạy code khi màn đã đóng

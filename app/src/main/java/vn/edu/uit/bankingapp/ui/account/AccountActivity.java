@@ -30,11 +30,16 @@ import vn.edu.uit.bankingapp.utils.Ui;
 /** Màn 18: tài khoản của tôi — thẻ, tổng tài sản, các tài khoản/sổ. */
 public class AccountActivity extends AppCompatActivity {
 
+    /**
+     * 2 danh sách đi song song: ô hiện số tiền và số tiền tương ứng. Nhờ vậy bấm con mắt là ẩn / hiện được tất cả
+     * số tiền trên màn trong 1 vòng lặp (xem render).
+     */
     private final List<TextView> amountViews = new ArrayList<>();
     private final List<Long> amounts = new ArrayList<>();
     private boolean hidden;
     private ImageButton btnEye;
 
+    /** Dựng khung và lấy cài đặt "ẩn số dư" làm trạng thái ban đầu của con mắt. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -62,6 +67,10 @@ public class AccountActivity extends AppCompatActivity {
         buildAccounts();
     }
 
+    /**
+     * Tải số dư trước, xong mới tải danh sách sổ tiết kiệm, rồi dựng lại danh sách. Lỗi tải sổ thì vẫn dựng với dữ
+     * liệu đang có.
+     */
     @Override
     protected void onResume() {
         super.onResume();
@@ -72,6 +81,10 @@ public class AccountActivity extends AppCompatActivity {
         }, e -> buildAccounts()));
     }
 
+    /**
+     * Dựng lại toàn bộ: thẻ minh hoạ, tổng tài sản (= số dư thanh toán + tổng tiền gửi các sổ), rồi từng dòng tài
+     * khoản / sổ tiết kiệm.
+     */
     private void buildAccounts() {
         amountViews.clear();
         amounts.clear();
@@ -98,6 +111,9 @@ public class AccountActivity extends AppCompatActivity {
         render();
     }
 
+    /**
+     * 1 dòng tài khoản hoặc sổ. Ghi ô số tiền và số tiền vào 2 danh sách song song để render() xử lý ẩn / hiện.
+     */
     private void addAccount(LinearLayout list, int icon, int color, int soft, String title, String sub,
                             long amount, View.OnClickListener click) {
         View row = getLayoutInflater().inflate(R.layout.item_account_row, list, false);
@@ -121,6 +137,7 @@ public class AccountActivity extends AppCompatActivity {
         btnEye.setImageResource(hidden ? R.drawable.ic_eye_off : R.drawable.ic_eye);
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }

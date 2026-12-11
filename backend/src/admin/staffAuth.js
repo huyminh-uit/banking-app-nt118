@@ -1,6 +1,13 @@
 /**
- * Đăng nhập của nhân viên: mật khẩu → (đổi mật khẩu nếu lần đầu / hết hạn) → mã xác thực 2 bước → phiên làm việc.
- * Mỗi nhân viên chỉ có 1 phiên; phiên tự kết thúc sau 15 phút không thao tác hoặc sau 8 giờ.
+ * Đăng nhập của nhân viên. Tách hẳn khỏi đăng nhập của khách hàng: bảng riêng (staff, staff_sessions), token loại
+ * riêng (typ 'staff'), token của khách không gọi được API nhân viên và ngược lại.
+ * Đăng nhập đi nhiều bước, giữa các bước là 1 "vé" tạm (ticket, JWT 10 phút) chứng minh đã qua bước mật khẩu:
+ *   mật khẩu đúng → vé → [đổi mật khẩu nếu là lần đầu hoặc quá 90 ngày] → [quét mã QR bật 2FA nếu chưa bật] → nhập mã
+ * 6 số của app Authenticator → token phiên làm việc.
+ * Vé KHÔNG gọi được API nghiệp vụ nào, chỉ dùng để đi tiếp các bước đăng nhập. Không có đường tắt bỏ qua 2FA.
+ * Mỗi nhân viên chỉ có 1 phiên: đăng nhập nơi mới là phiên cũ bị kết thúc. Phiên tự hết sau 15 phút không thao tác
+ * hoặc tối đa 8 giờ.
+ * Mọi lần đăng nhập, kể cả thất bại, đều ghi vào staff_logins.
  */
 const express = require('express');
 const bcrypt = require('bcryptjs');
@@ -21,6 +28,7 @@ const router = express.Router();
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false,
     message: { error: { code: 'TOO_MANY_REQUESTS', message: 'Đăng nhập quá nhiều lần, thử lại sau ít phút' } } });
 
+/** Thông tin nhân viên trả cho web (không kèm băm mật khẩu, không kèm khoá 2FA). */
 function staffJson(s) {
     return {
         id: s.id, username: s.username, fullName: s.full_name, email: s.email, role: s.role, roleName: rbac.ROLES[s.role] || s.role,
@@ -30,10 +38,15 @@ function staffJson(s) {
     };
 }
 
+/** Chuỗi trình duyệt của request, cắt 200 ký tự để lưu nhật ký. */
 function ua(req) {
     return String(req.headers['user-agent'] || '').slice(0, 200);
 }
 
+/**
+ * Ghi 1 lần thử đăng nhập. result: ok | wrong_password | wrong_totp | locked | inactive | unknown_user. Sai tên đăng
+ * nhập cũng ghi (staff_id để trống) để phát hiện dò tài khoản.
+ */
 function logLogin(req, staff, username, result) {
     return db.query('INSERT INTO staff_logins (staff_id, username, result, ip, user_agent) VALUES ($1,$2,$3,$4,$5)',
         [staff ? staff.id : null, String(username || '').slice(0, 30), result, req.ip, ua(req)]);
@@ -45,8 +58,13 @@ function nextStep(s) {
     return s.totp_enabled ? 'totp' : 'enroll';
 }
 
+/** Vé tạm 10 phút sau khi qua bước mật khẩu. */
 const ticketFor = (s) => signAction({ typ: 'staff-pre', sub: String(s.id) }, '10m');
 
+/**
+ * Đổi vé lấy lại dòng nhân viên, đồng thời kiểm tra lại tài khoản còn hoạt động và không bị khoá (có thể vừa bị khoá
+ * giữa 2 bước).
+ */
 async function staffFromTicket(ticket) {
     const p = verify(ticket, 'staff-pre');
     if (!p) throw unauthorized('Phiên đăng nhập đã hết hạn, vui lòng nhập lại mật khẩu', 'TICKET_EXPIRED');
@@ -66,7 +84,9 @@ async function failed(s) {
     }
 }
 
-// POST /auth/login { username, password } → { ticket, next }
+// POST /admin/auth/login { username, password } → { ticket, next }. Sai tên, tài khoản bị vô hiệu hay sai mật khẩu
+// đều trả cùng 1 câu lỗi, để người ngoài không dò được tên đăng nhập nào có thật. next cho web biết bước kế tiếp:
+// password | enroll | totp
 router.post('/auth/login', loginLimiter, wrap(async (req, res) => {
     const username = v.str(req.body.username).toLowerCase();
     const password = typeof req.body.password === 'string' ? req.body.password : '';
@@ -115,7 +135,10 @@ router.post('/auth/totp/setup', loginLimiter, wrap(async (req, res) => {
     res.json({ secret, otpauthUrl: sec.otpauthUrl(s.username, secret) });
 }));
 
-// POST /auth/totp { ticket, code } → { token, staff, permissions }
+// POST /admin/auth/totp { ticket, code } → { token, staff, permissions } — bước cuối. Mã 6 số đổi mỗi 30 giây;
+// totp_last_step nhớ "nhịp" thời gian của mã vừa dùng để cùng 1 mã không dùng lại được (kẻ nhìn trộm mã cũng không
+// đăng nhập lần 2 bằng mã đó). Sai mã cũng tính vào 5 lần khoá. Mã đúng thì trong 1 transaction: kết thúc phiên cũ
+// (nếu có) và mở phiên mới
 router.post('/auth/totp', loginLimiter, wrap(async (req, res) => {
     const s = await staffFromTicket(req.body.ticket);
     if (nextStep(s) === 'password') throw forbidden('PASSWORD_CHANGE_REQUIRED', 'Cần đổi mật khẩu trước');
@@ -141,7 +164,13 @@ router.post('/auth/totp', loginLimiter, wrap(async (req, res) => {
     res.json({ token, staff: staffJson(staff), permissions: rbac.permissionsOf(staff.role), idleMinutes: sec.IDLE_MINUTES });
 }));
 
-/** Kiểm tra phiên làm việc cho mọi API nghiệp vụ. */
+/**
+ * Kiểm tra phiên làm việc cho mọi API nghiệp vụ, gắn req.staff và req.sessionId. Token hợp lệ chưa đủ: phiên trong
+ * staff_sessions phải chưa kết thúc, nhân viên còn hoạt động, và lần thao tác gần nhất chưa quá 15 phút.
+ * Tính "không thao tác": mỗi request cập nhật last_seen_at, trừ các request trang tự gửi định kỳ (có header
+ * x-background), không thì để mở tab là phiên sống mãi. Chỉ ghi lại last_seen_at khi đã cách lần ghi trước hơn 15
+ * giây cho đỡ tốn 1 câu UPDATE mỗi request.
+ */
 async function requireStaff(req, res, next) {
     try {
         const h = req.headers.authorization || '';
@@ -175,6 +204,8 @@ async function requireStaff(req, res, next) {
 
 const authed = express.Router();
 
+// Các API cần phiên nhưng không thuộc nghiệp vụ nào: đăng xuất, xem thông tin của mình, tự đổi mật khẩu. index.js gắn
+// router này SAU requireStaff
 authed.post('/auth/logout', wrap(async (req, res) => {
     await db.query(`UPDATE staff_sessions SET ended_at = now(), end_reason = 'logout' WHERE id = $1 AND ended_at IS NULL`, [req.sessionId]);
     await audit.write({ staff: req.staff, ip: req.ip }, 'LOGOUT', 'staff:' + req.staff.id);

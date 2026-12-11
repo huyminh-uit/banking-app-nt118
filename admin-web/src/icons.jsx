@@ -20,9 +20,15 @@ const P = {
     key: 'M12.7 10A6 6 0 1 0 12.7 14H16v3h3v-3h2v-4h-8.3zM7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z',
     user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z',
     download: 'M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z',
+    gift: 'M20 7h-2.2A3 3 0 0 0 12 5.1 3 3 0 0 0 6.2 7H4a2 2 0 0 0-2 2v2h20V9a2 2 0 0 0-2-2zM9 7a1 1 0 1 1 1-1 1 1 0 0 1-1 1zm6 0a1 1 0 1 1 1-1 1 1 0 0 1-1 1zM3 13v6a2 2 0 0 0 2 2h6v-8H3zm10 8h6a2 2 0 0 0 2-2v-6h-8v8z',
+    file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm0 2.5L17.5 8H14V4.5zM6 20V4h6v6h6v10H6z',
     search: 'M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z'
 };
 
+/**
+ * <Icon name="users" size={16} />. Màu lấy theo màu chữ của phần tử chứa nó (currentColor). Gõ sai tên thì ra icon
+ * của Tổng quan, thấy icon lạ ở menu thì kiểm tra lại tên.
+ */
 export default function Icon({ name, size = 18 }) {
     return (
         <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">

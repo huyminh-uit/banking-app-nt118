@@ -8,12 +8,14 @@ const BASE = `http://127.0.0.1:${PORT}/api/v1`;
 let logs = '';
 let passed = 0;
 
+/** 1 bước kiểm tra, sai thì dừng. */
 function assert(cond, msg) {
     if (!cond) throw new Error('FAIL: ' + msg);
     passed++;
     console.log('  ✓ ' + msg);
 }
 
+/** Gọi 1 API, trả { status, body }. */
 async function call(method, url, body, token) {
     const res = await fetch(BASE + url, {
         method,
@@ -24,6 +26,7 @@ async function call(method, url, body, token) {
     return { status: res.status, body: json };
 }
 
+/** Đọc mã OTP mới nhất từ log của server (máy thử không gửi mail thật). */
 async function lastOtp(email) {
     for (let i = 0; i < 20; i++) {
         const re = new RegExp(`to=${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?(\\d{6})`, 'g');
@@ -35,6 +38,10 @@ async function lastOtp(email) {
     throw new Error('Không thấy OTP trong log');
 }
 
+/**
+ * Bộ kiểm tra nhanh các luồng cốt lõi (đăng ký, đăng nhập, chuyển tiền, lịch sử, hoá đơn, tiết kiệm). Chạy vài giây,
+ * dùng sau mỗi lần sửa để biết có làm hỏng gì cơ bản không; kiểm tra đầy đủ thì chạy full-test.js.
+ */
 async function main() {
     const server = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], {
         env: { ...process.env, PORT, SMTP_HOST: '', SMTP_USER: '' }
@@ -249,6 +256,30 @@ async function main() {
         assert(r.body.ok, 'Đăng xuất');
         r = await call('GET', '/home', null, minh.accessToken);
         assert(r.status === 401, 'Token của phiên đã đăng xuất bị chặn');
+
+        // Để cuối cùng vì đổi mật khẩu xong tài khoản bị đăng xuất hết. Tài khoản mẫu đã eKYC nên phải có faceToken.
+        // faceToken thật do /face/verify cấp sau khi so ảnh; ở đây tự ký bằng khoá của server để kiểm tra phần còn lại
+        console.log('Đổi mật khẩu với tài khoản đã eKYC');
+        r = await call('POST', '/auth/login', { phone: '0912345678', password: 'Bank@2026', deviceName: 'Test' });
+        const nhi = r.body;
+        r = await call('POST', '/me/otp', { purpose: 'change_password' }, nhi.accessToken);
+        r = await call('POST', '/auth/otp/verify', { otpId: r.body.otpId, code: await lastOtp(nhi.user.email) });
+        const nhiOtp = r.body.verifyToken;
+        const change = { verifyToken: nhiOtp, currentPassword: 'Bank@2026', newPassword: 'MatKhauMoi789' };
+        const sign = (uid) => require('../src/utils/tokens').signAction({ typ: 'face', uid: String(uid) }, '5m');
+        r = await call('PUT', '/me/password', change, nhi.accessToken);
+        assert(r.status === 403 && r.body.error.code === 'FACE_REQUIRED', 'Tài khoản đã eKYC đổi mật khẩu không có faceToken bị chặn');
+        r = await call('PUT', '/me/password', { ...change, faceToken: sign(duy.user.id) }, nhi.accessToken);
+        assert(r.status === 403 && r.body.error.code === 'FACE_REQUIRED', 'faceToken của người khác bị chặn');
+        r = await call('GET', '/home', null, nhi.accessToken);
+        assert(r.status === 200, 'Bị chặn thì mật khẩu và phiên đăng nhập giữ nguyên');
+        const nhiFace = sign(nhi.user.id);
+        r = await call('PUT', '/me/password', { ...change, currentPassword: 'sai-mat-khau1', faceToken: nhiFace }, nhi.accessToken);
+        assert(r.status === 400 && r.body.error.code === 'WRONG_PASSWORD', 'Sai mật khẩu hiện tại');
+        r = await call('PUT', '/me/password', { ...change, faceToken: nhiFace }, nhi.accessToken);
+        assert(r.status === 200 && r.body.ok, 'Sai mật khẩu không làm mất faceToken, gửi lại đúng thì đổi được');
+        r = await call('POST', '/auth/login', { phone: '0912345678', password: 'MatKhauMoi789' });
+        assert(r.status === 200, 'Tài khoản đã eKYC đăng nhập bằng mật khẩu mới');
 
         console.log(`\nĐạt ${passed} kiểm tra.`);
     } catch (e) {

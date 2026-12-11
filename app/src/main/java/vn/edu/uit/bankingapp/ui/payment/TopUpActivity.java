@@ -40,7 +40,14 @@ import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Ui;
 import vn.edu.uit.bankingapp.data.AccountStore;
 import vn.edu.uit.bankingapp.utils.Format;
+import vn.edu.uit.bankingapp.utils.PaySource;
 
+/**
+ * Nạp tiền điện thoại. Chọn số, chọn 1 trong 6 mệnh giá, chọn nguồn tiền (tài khoản hoặc thẻ tín dụng),
+ * nhập PIN rồi gọi POST /payments/topup.
+ * Được chiết khấu 2% nên số tiền thực trả nhỏ hơn mệnh giá. Giá hiện trên màn hình do app tự tính cho nhanh, còn
+ * số tiền thật sự bị trừ là do server tính lại và trả về (r.price), màn kết quả hiện theo số của server.
+ */
 public class TopUpActivity extends AppCompatActivity {
 
     private static final long[] AMOUNTS = {10_000, 20_000, 50_000, 100_000, 200_000, 500_000};
@@ -50,7 +57,11 @@ public class TopUpActivity extends AppCompatActivity {
     private final List<MaterialCardView> amountCards = new ArrayList<>();
     private final List<String> recentPhones = new ArrayList<>();   // 2 số hay nạp gần đây (chip 2, 3)
 
-    // Chọn số từ danh bạ điện thoại (không cần xin quyền đọc danh bạ)
+    /**
+     * Mở danh bạ của điện thoại cho người dùng chọn 1 số. Dùng ACTION_PICK nên Android chỉ cấp quyền đọc đúng 1 số
+     * vừa chọn, app không cần xin quyền READ_CONTACTS.
+     * Số lưu dạng +84 / 84xxxxxxxxx thì đổi về dạng 0xxxxxxxxx.
+     */
     private final ActivityResultLauncher<Intent> pickPhone = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
                 if (r.getResultCode() != RESULT_OK || r.getData() == null || r.getData().getData() == null) return;
@@ -73,6 +84,10 @@ public class TopUpActivity extends AppCompatActivity {
     private ChipGroup chipContacts;
     private MaterialButton btnTopUp;
 
+    /**
+     * Dựng màn: chip điền nhanh số (số của mình + 2 số hay nạp gần đây lấy từ server), ô nhập số, lưới 6 mệnh giá.
+     * Hai chip chipDuy / chipNhi là id cũ trong layout từ lúc còn dữ liệu mẫu, giờ dùng để hiện 2 số nạp gần đây.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -154,15 +169,21 @@ public class TopUpActivity extends AppCompatActivity {
 
     // ===== Số điện thoại =====
 
+    /** Điền số vào ô và đưa con trỏ về cuối. */
     private void setPhone(String phone) {
         edtPhone.setText(phone);
         edtPhone.setSelection(edtPhone.length());
     }
 
+    /** Số điện thoại đang nhập, chỉ giữ chữ số. */
     private String digits() {
         return edtPhone.getText().toString().replaceAll("\\D", "");
     }
 
+    /**
+     * Mỗi lần số thay đổi: nhận lại nhà mạng, làm sáng chip trùng số, và chỉ bật nút Nạp khi đủ 10 số thuộc đầu số
+     * có hỗ trợ.
+     */
     private void onPhoneChanged() {
         String d = digits();
         String carrier = carrierOf(d);
@@ -178,7 +199,10 @@ public class TopUpActivity extends AppCompatActivity {
         btnTopUp.setEnabled(d.length() == 10 && carrier != null);
     }
 
-    /** Nhận nhà mạng theo 3 số đầu */
+    /**
+     * Nhận nhà mạng theo 3 số đầu. Mỗi chuỗi là danh sách đầu số của 1 nhà mạng viết cách nhau bằng dấu cách,
+     * contains() để kiểm tra có nằm trong danh sách không. Đầu số lạ trả null = không hỗ trợ nạp.
+     */
     private String carrierOf(String d) {
         if (d.length() < 3) return null;
         String p = d.substring(0, 3);
@@ -191,10 +215,14 @@ public class TopUpActivity extends AppCompatActivity {
 
     // ===== Mệnh giá =====
 
+    /** Giá phải trả sau chiết khấu 2%. Ví dụ mệnh giá 100.000 trả 98.000. */
     private long priceOf(long value) {
         return value - Math.round(value * DISCOUNT);
     }
 
+    /**
+     * Chọn 1 mệnh giá: tô đậm ô được chọn và viết lại phần tóm tắt (mệnh giá, chiết khấu, số tiền thanh toán).
+     */
     private void selectAmount(int index) {
         selected = index;
         for (int i = 0; i < amountCards.size(); i++) {
@@ -218,6 +246,7 @@ public class TopUpActivity extends AppCompatActivity {
         tvPay.setText(Format.money(priceOf(value)) + " VND");
     }
 
+    /** Thêm 1 dòng vào phần tóm tắt, trả lại ô giá trị để đổi màu nếu cần. */
     private TextView addRow(String label, String value) {
         View row = getLayoutInflater().inflate(R.layout.item_detail_row, summaryRows, false);
         ((TextView) row.findViewById(R.id.tvLabel)).setText(label);
@@ -229,29 +258,34 @@ public class TopUpActivity extends AppCompatActivity {
 
     // ===== Nạp tiền =====
 
+    /** Bấm Nạp tiền: chọn nguồn tiền theo số tiền THỰC TRẢ (sau chiết khấu), rồi hiện hộp xác nhận. */
     private void confirm() {
         String phone = edtPhone.getText().toString().trim();
         long value = AMOUNTS[selected];
 
-        new MaterialAlertDialogBuilder(this)
+        PaySource.choose(this, priceOf(value), (cardId, source) -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Xác nhận nạp tiền")
                 .setMessage("Số điện thoại: " + phone + " (" + carrierOf(digits()) + ")"
                         + "\nMệnh giá: " + Format.money(value) + " VND"
                         + "\nThanh toán: " + Format.money(priceOf(value)) + " VND"
-                        + "\nTừ tài khoản: " + AccountStore.accountDisplay())
+                        + "\nNguồn tiền: " + source)
                 .setNegativeButton("Huỷ", null)
-                .setPositiveButton("Nạp tiền", (d, w) -> askPin(digits(), value))
-                .show();
+                .setPositiveButton("Nạp tiền", (d, w) -> askPin(digits(), value, cardId))
+                .show());
     }
 
-    private void askPin(String phone, long value) {
+    /**
+     * Nhập đúng PIN thì gọi API nạp. Gửi mệnh giá chứ không gửi giá sau chiết khấu, server tự tính số tiền trừ.
+     * Cách cập nhật số dư giống màn hoá đơn: chỉ khi trả bằng tài khoản mới có transaction.
+     */
+    private void askPin(String phone, long value, Long cardId) {
         PinSheet.show(this, "Nạp " + Format.money(value) + " VND cho " + Profile.formatPhone(phone), new PinSheet.Listener() {
             @Override
             public void onSuccess(String pinToken) {
                 btnTopUp.setEnabled(false);
-                Api.call(TopUpActivity.this, Api.get().topup(new Dto.TopupReq(phone, value, pinToken)), r -> {
+                Api.call(TopUpActivity.this, Api.get().topup(new Dto.TopupReq(phone, value, pinToken, cardId)), r -> {
                     btnTopUp.setEnabled(true);
-                    AccountStore.setBalance(r.balance);
+                    if (r.transaction != null) AccountStore.setBalance(r.balance);
                     showSuccess(r);
                 }, e -> {
                     btnTopUp.setEnabled(true);
@@ -270,31 +304,40 @@ public class TopUpActivity extends AppCompatActivity {
         });
     }
 
+    /** Màn kết quả, mọi con số lấy từ phản hồi của server. */
     private void showSuccess(Dto.TopupRes r) {
         String phone = Profile.formatPhone(r.phone);
-        String txCode = r.transaction.code;
+        boolean byCard = r.transaction == null && r.cardTransaction != null;
+        String txCode = byCard ? r.cardTransaction.code : r.transaction.code;
 
         // Màn 34: nạp tiền thành công
         ResultActivity.Spec s = new ResultActivity.Spec();
         s.title = "Nạp tiền thành công";
         s.amount = r.price;
-        s.desc = r.transaction.fullTime();
+        s.desc = byCard ? Format.dateTime(r.cardTransaction.createdAt) : r.transaction.fullTime();
         s.row("Số điện thoại", phone)
                 .row("Nhà mạng", r.carrier)
                 .row("Mệnh giá", Format.money(r.faceValue) + " VND")
-                .row("Chiết khấu 2%", "−" + Format.money(r.discount) + " VND")
-                .row("Số dư còn lại", Format.money(r.balance) + " VND")
-                .row("Mã giao dịch", txCode);
+                .row("Chiết khấu 2%", "−" + Format.money(r.discount) + " VND");
+        if (byCard) {
+            s.row("Nguồn tiền", "Thẻ tín dụng •" + r.cardTransaction.last4)
+                    .row("Hạn mức thẻ còn lại", Format.money(r.cardTransaction.creditAvailable) + " VND");
+        } else {
+            s.row("Số dư còn lại", Format.money(r.balance) + " VND");
+        }
+        s.row("Mã giao dịch", txCode);
         s.shareText = "Đã nạp " + Format.money(r.faceValue) + " VND vào số " + phone + ". Mã giao dịch: " + txCode;
         s.secondaryText = "Nạp tiếp";
         s.secondaryAction = ResultActivity.ACTION_BACK;
         ResultActivity.open(this, s);
     }
 
+    /** Viết tắt cho ContextCompat.getColor. */
     private int color(int res) {
         return ContextCompat.getColor(this, res);
     }
 
+    /** Đổi dp sang pixel. */
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }

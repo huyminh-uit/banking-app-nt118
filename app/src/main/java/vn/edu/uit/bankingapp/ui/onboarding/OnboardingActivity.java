@@ -44,6 +44,10 @@ public class OnboardingActivity extends AppCompatActivity {
     private MaterialButton btnNext;
     private View tvHaveAccount;
 
+    /**
+     * 3 trang giới thiệu vuốt ngang, nội dung lấy từ các mảng ở trên theo vị trí trang. Tới trang cuối nút đổi
+     * thành "Bắt đầu" và hiện thêm dòng "Đã có tài khoản".
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

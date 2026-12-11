@@ -11,7 +11,10 @@ import android.view.View;
 
 import androidx.annotation.Nullable;
 
-/** Khung chữ nhật đúng tỉ lệ thẻ CCCD (85,6 x 54 mm), làm tối phần bên ngoài. */
+/**
+ * Lớp phủ lên hình camera ở màn chụp CCCD: 1 khung chữ nhật bo góc đúng tỉ lệ thẻ (85,6 x 54 mm), phần bên ngoài
+ * khung bị làm tối để người dùng biết đặt thẻ vào đâu.
+ */
 public class CardOverlayView extends View {
 
     private static final float CARD_RATIO = 85.6f / 54f;
@@ -22,6 +25,7 @@ public class CardOverlayView extends View {
     private final Path path = new Path();
     private final float d;
 
+    /** Chuẩn bị sẵn bút vẽ: nền tối trong suốt 60% và viền trắng 3dp. */
     public CardOverlayView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
         d = getResources().getDisplayMetrics().density;
@@ -36,6 +40,11 @@ public class CardOverlayView extends View {
         return frame;
     }
 
+    /**
+     * Tính vị trí khung khi biết kích thước màn: rộng 86% màn hình, tâm nằm ở 40% chiều cao.
+     * Cách "đục lỗ": tạo 1 path gồm hình chữ nhật cả màn + hình khung thẻ với kiểu tô EVEN_ODD. Vùng nào bị 2 hình
+     * cùng phủ (chính là khung thẻ) thì không được tô, nên chỉ phần ngoài khung bị làm tối.
+     */
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -52,6 +61,7 @@ public class CardOverlayView extends View {
         path.addRoundRect(frame, r, r, Path.Direction.CW);
     }
 
+    /** Tô phần tối rồi vẽ viền trắng quanh khung. */
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);

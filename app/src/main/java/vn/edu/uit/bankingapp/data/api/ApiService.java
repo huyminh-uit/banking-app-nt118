@@ -23,10 +23,19 @@ import retrofit2.http.Path;
 import retrofit2.http.Query;
 import vn.edu.uit.bankingapp.data.model.Transaction;
 
-/** Các API của backend (xem backend/README.md). */
+/**
+ * Danh sách toàn bộ API của backend mà app gọi, khai báo theo kiểu Retrofit. Đây là "bản đồ" giữa app và server:
+ * muốn biết 1 màn gọi API nào thì tìm tên hàm ở đây.
+ * Cách đọc 1 dòng: annotation là phương thức + đường dẫn (nối sau API_BASE_URL, ví dụ .../api/v1/auth/login), kiểu
+ * trong Call<...> là dữ liệu server trả về, tham số @Body là dữ liệu gửi lên. Các lớp dữ liệu nằm trong Dto.
+ * Không gọi thẳng các hàm này mà gọi qua Api.call(this, Api.get().tenHam(...), ok, loi) để kết quả về đúng luồng
+ * giao diện và lỗi được đổi thành ApiError.
+ * Thêm API mới: khai báo 1 hàm ở đây, thêm lớp Req / Res vào Dto nếu cần, tên trường phải trùng JSON của server
+ * (xem backend/README.md).
+ */
 public interface ApiService {
 
-    // ---------- Authentication ----------
+    // ---------- Đăng nhập, đăng ký, OTP ----------
     @POST("auth/login")
     Call<Dto.Session> login(@Body Dto.LoginReq body);
 
@@ -49,7 +58,7 @@ public interface ApiService {
     @POST("auth/password/reset")
     Call<Dto.Ok> resetPassword(@Body Dto.ResetPasswordReq body);
 
-    // ---------- User Profile ----------
+    // ---------- Hồ sơ, PIN, hạn mức, thiết bị, eKYC ----------
     @GET("me")
     Call<Dto.Profile> me();
 
@@ -101,7 +110,7 @@ public interface ApiService {
     @HTTP(method = "DELETE", path = "me/devices", hasBody = true)
     Call<Dto.Ok> unregisterDevice(@Body Dto.DeviceReq body);
 
-    // ---------- Home ----------
+    // ---------- Trang chủ, chuyển tiền, lịch sử, danh bạ, thông báo ----------
     @GET("home")
     Call<Dto.Home> home();
 
@@ -156,6 +165,12 @@ public interface ApiService {
 
     @POST("payments/bills/{id}/pay")
     Call<Dto.BillPayRes> payBill(@Path("id") long id, @Body Dto.PinTokenReq body);
+
+    @GET("payments/autopay")
+    Call<List<Dto.Autopay>> autopay();
+
+    @PUT("payments/autopay")
+    Call<Dto.Autopay> setAutopay(@Body Dto.AutopayReq body);
 
     @GET("payments/topup/recent")
     Call<List<Dto.RecentPhone>> recentTopups();
@@ -217,10 +232,35 @@ public interface ApiService {
     @PUT("cards/{id}/pin")
     Call<Dto.Ok> setCardPin(@Path("id") long id, @Body Dto.CardPinReq body);
 
+    @GET("cards/{id}/credit")
+    Call<Dto.CreditSummary> cardCredit(@Path("id") long id);
+
+    @POST("cards/{id}/repay")
+    Call<Dto.RepayRes> repayCard(@Path("id") long id, @Body Dto.AmountPinReq body);
+
     @POST("cards/credit-applications")
     Call<Dto.CreditRes> applyCredit(@Body Dto.CreditReq body);
 
     // ---------- Vay ----------
+    // ---------- Giấy tờ hồ sơ vay / thẻ tín dụng ----------
+    @Multipart
+    @POST("documents")
+    Call<Dto.Document> uploadDocument(@Part("kind") RequestBody kind, @Part MultipartBody.Part file);
+
+    @DELETE("documents/{id}")
+    Call<Dto.Ok> deleteDocument(@Path("id") long id);
+
+    // ---------- Trợ lý AI ----------
+    @POST("assistant/chat")
+    Call<Dto.AssistantRes> assistantChat(@Body Dto.AssistantReq body);
+
+    @POST("assistant/feedback")
+    Call<Dto.Ok> assistantFeedback(@Body Dto.AssistantFeedback body);
+
+    // ---------- Ưu đãi ----------
+    @GET("promotions")
+    Call<List<Dto.Promotion>> promotions();
+
     @GET("loans")
     Call<Dto.LoanList> loans();
 
@@ -280,6 +320,10 @@ public interface ApiService {
 
     @POST("chat/messages")
     Call<Dto.ChatMessage> sendChat(@Body Dto.ChatReq body);
+
+    /** Báo cho nhân viên biết khách muốn gặp người thật (gọi từ màn Trợ lý AI trước khi mở màn chat). */
+    @POST("chat/handoff")
+    Call<Dto.Ok> chatHandoff();
 
     @Multipart
     @POST("chat/images")

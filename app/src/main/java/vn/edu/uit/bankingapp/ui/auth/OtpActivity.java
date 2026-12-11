@@ -29,8 +29,17 @@ import vn.edu.uit.bankingapp.utils.Steps;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
- * Màn 08: nhập mã OTP 6 số. Backend gửi mã qua email, app gửi mã người dùng nhập lên để kiểm tra.
- * Đúng mã thì trả về verifyToken (đọc bằng {@link #token(Intent)}) cho màn gọi dùng ở bước sau.
+ * Màn 08: nhập mã OTP 6 số. Dùng chung cho mọi chỗ cần OTP: đăng ký, quên mật khẩu, đổi mật khẩu / email / SĐT, ký
+ * hợp đồng vay, và các thao tác cần xác nhận khác.
+ * Cách hoạt động:
+ * 1. Vào màn là xin server gửi mã qua email (sendCode). Server trả otpId, đó là mã số của lần gửi chứ không phải
+ * mã OTP.
+ * 2. Người dùng nhập 6 số, app gửi otpId + 6 số lên POST /auth/otp/verify.
+ * 3. Đúng thì server trả verifyToken (dùng được 10 phút). Màn này đóng lại và trả verifyToken cho màn đã mở nó;
+ * màn đó gửi kèm verifyToken khi gọi API bước tiếp theo, server nhờ đó biết người dùng đã qua OTP.
+ * Màn gọi không tự new Intent mà dùng mấy hàm static bên dưới (register, changePassword...), rồi lấy kết quả bằng
+ * OtpActivity.token(data).
+ * Quy định phía server: mã sống 5 phút, 60 giây mới được gửi lại, sai 5 lần phải xin mã mới.
  */
 public class OtpActivity extends AppCompatActivity {
 
@@ -67,6 +76,7 @@ public class OtpActivity extends AppCompatActivity {
         return base(c, "change_email").putExtra(EXTRA_EMAIL, newEmail);
     }
 
+    /** Đổi SĐT. Mã vẫn gửi về email của tài khoản, SĐT mới chỉ gửi kèm để server giữ lại cho bước sau. */
     public static Intent changePhone(Context c, String newPhone) {
         return base(c, "change_phone").putExtra(EXTRA_PHONE, newPhone);
     }
@@ -81,6 +91,9 @@ public class OtpActivity extends AppCompatActivity {
         return base(c, "confirm").putExtra(EXTRA_TOP, topTitle).putExtra(EXTRA_SUB, sub);
     }
 
+    /**
+     * purpose là mục đích xin mã, server dùng để biết gửi cho ai và verifyToken sau đó được phép làm việc gì.
+     */
     private static Intent base(Context c, String purpose) {
         return new Intent(c, OtpActivity.class).putExtra(EXTRA_PURPOSE, purpose);
     }
@@ -92,8 +105,12 @@ public class OtpActivity extends AppCompatActivity {
     }
 
     private String purpose;
+    /**
+     * Mã số lần gửi gần nhất. Được giữ lại khi xoay màn hình (onSaveInstanceState) để mã đã gửi vẫn nhập được.
+     */
     private String otpId;
     private CountDownTimer timer;
+    /** Đang chờ server kiểm tra mã, chặn bấm Xác nhận 2 lần. */
     private boolean busy = false;
 
     private CodePad pad;
@@ -101,6 +118,10 @@ public class OtpActivity extends AppCompatActivity {
     private MaterialButton btnConfirm;
     private View root;
 
+    /**
+     * Giao diện đổi chữ theo nơi gọi (ký hợp đồng, luồng 3 bước đổi mật khẩu, tiêu đề riêng), còn cách xử lý thì
+     * giống nhau. Dựng xong là gửi mã luôn.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -149,13 +170,18 @@ public class OtpActivity extends AppCompatActivity {
         sendCode();
     }
 
+    /** Giữ otpId qua lần xoay màn hình. */
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("otpId", otpId);
     }
 
-    /** Gọi đúng API gửi mã theo mục đích. */
+    /**
+     * Chọn API gửi mã theo mục đích. Đăng ký và quên mật khẩu thì chưa đăng nhập nên gọi /auth/otp (không cần
+     * token, phải tự khai email + SĐT). Các mục đích còn lại đã đăng nhập, gọi /me/otp và server tự lấy email của
+     * tài khoản.
+     */
     private Call<Dto.OtpSent> sendCall() {
         Dto.OtpReq r = Dto.OtpReq.of(purpose);
         String email = getIntent().getStringExtra(EXTRA_EMAIL);
@@ -177,6 +203,11 @@ public class OtpActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Xin gửi mã (lần đầu hoặc bấm "Gửi lại mã"). Xoá mã đang nhập dở và chạy lại đồng hồ đếm ngược.
+     * Trường hợp OTP_TOO_SOON: vừa gửi chưa đủ 60 giây, thường gặp khi xoay màn hình làm onCreate chạy lại. Lúc
+     * này mã cũ vẫn dùng được nên chỉ đếm tiếp thời gian chờ server báo về, không coi là lỗi.
+     */
     private void sendCode() {
         pad.set("");
         btnConfirm.setEnabled(false);
@@ -201,6 +232,7 @@ public class OtpActivity extends AppCompatActivity {
         });
     }
 
+    /** Dòng "mã đã gửi tới email t***@gmail.com". Email đã được server che sẵn, app không tự che. */
     private void showSub(String masked) {
         String custom = getIntent().getStringExtra(EXTRA_SUB);
         if (custom != null) {
@@ -215,6 +247,7 @@ public class OtpActivity extends AppCompatActivity {
         }
     }
 
+    /** Không gửi được mã (mất mạng, email sai, máy chủ mail lỗi): cho thử lại hoặc quay về màn trước. */
     private void showSendError(ApiError e) {
         tvHint.setText("Gửi lại mã");
         tvHint.setTextColor(Ui.color(this, R.color.primary));
@@ -226,6 +259,7 @@ public class OtpActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Đếm ngược tới lúc được gửi lại. Hết giờ thì dòng chữ thành nút "Gửi lại mã". */
     private void startTimer(int seconds) {
         if (timer != null) timer.cancel();
         tvHint.setOnClickListener(null);
@@ -250,6 +284,12 @@ public class OtpActivity extends AppCompatActivity {
         }.start();
     }
 
+    /**
+     * Gửi mã lên kiểm tra. Có 3 kiểu lỗi cần phân biệt:
+     * - OTP_WRONG: sai mã nhưng còn lượt, rung ô nhập cho nhập lại.
+     * - Lỗi mạng: mã chưa tới server nên chưa mất lượt, bật lại nút để bấm lại.
+     * - Còn lại (hết hạn, sai quá 5 lần, mã đã dùng): mã này bỏ, bắt buộc xin mã mới.
+     */
     private void verify() {
         if (otpId == null || busy) return;
         busy = true;
@@ -279,6 +319,7 @@ public class OtpActivity extends AppCompatActivity {
         });
     }
 
+    /** Dừng đồng hồ, không thì nó vẫn chạy và gọi vào màn đã đóng. */
     @Override
     protected void onDestroy() {
         if (timer != null) timer.cancel();

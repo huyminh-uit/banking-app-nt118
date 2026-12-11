@@ -30,6 +30,7 @@ public class WalletLinkActivity extends AppCompatActivity {
 
     private static final String EXTRA_KEY = "wallet";
 
+    /** key là ví muốn liên kết (momo, zalopay...). */
     public static Intent intent(Context c, String key) {
         return new Intent(c, WalletLinkActivity.class).putExtra(EXTRA_KEY, key);
     }
@@ -42,6 +43,10 @@ public class WalletLinkActivity extends AppCompatActivity {
                 if (r.getResultCode() == RESULT_OK) link(OtpActivity.token(r.getData()));
             });
 
+    /**
+     * Màn 85: nêu rõ ví được làm gì và không được làm gì với tài khoản, cho chọn hạn mức ngày. Bấm Đồng ý thì sang
+     * OTP (màn 86) với lời nhắn riêng; "%s" trong lời nhắn là chỗ màn OTP chèn email đã che.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -78,6 +83,7 @@ public class WalletLinkActivity extends AppCompatActivity {
                 "Mã 6 số đã gửi đến %s để xác nhận liên kết tài khoản với " + wallet.name + ".")));
     }
 
+    /** OTP đúng thì gọi server liên kết ví với hạn mức đã chọn. Lỗi thì bật lại nút để thử lại. */
     private void link(String verifyToken) {
         findViewById(R.id.btnAgree).setEnabled(false);
         Wallets.link(this, wallet.key, limit, verifyToken, ok -> {

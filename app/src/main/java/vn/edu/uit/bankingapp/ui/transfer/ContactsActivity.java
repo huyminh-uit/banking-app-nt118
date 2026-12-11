@@ -29,7 +29,13 @@ import vn.edu.uit.bankingapp.data.model.TransferRequest;
 import vn.edu.uit.bankingapp.ui.account.SavingsDetailActivity;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 21: danh bạ người nhận. Mở từ màn Chuyển tiền thì chọn xong trả kết quả về. */
+/**
+ * Màn 21: danh bạ người nhận. Có 2 cách mở:
+ * - Từ màn Chuyển tiền (pickIntent): chọn 1 người rồi trả kết quả về màn đó.
+ * - Từ Trang chủ (open): chọn 1 người thì mở màn Chuyển tiền đã điền sẵn.
+ * Dữ liệu gồm 3 nguồn tải song song: người nhận đã lưu, người nhận gần đây (server rút từ lịch sử chuyển tiền), và
+ * sổ tiết kiệm của mình. Cái nào về trước vẽ trước.
+ */
 public class ContactsActivity extends AppCompatActivity {
 
     public static final String EXTRA_RESULT = "recipient";
@@ -57,6 +63,7 @@ public class ContactsActivity extends AppCompatActivity {
     private List<Dto.Savings> books = new ArrayList<>();
     private boolean loaded = false;
 
+    /** Gắn ô tìm kiếm, 3 chip lọc (Tất cả / Đã lưu / Gần đây) và nút +. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -99,6 +106,9 @@ public class ContactsActivity extends AppCompatActivity {
         load();
     }
 
+    /**
+     * Tải 3 danh sách cùng lúc, mỗi cái về là vẽ lại. Chỉ lỗi của danh sách chính (đã lưu) mới báo cho người dùng.
+     */
     private void load() {
         Api.call(this, Api.get().recipients(), list -> {
             saved = list;
@@ -119,6 +129,10 @@ public class ContactsActivity extends AppCompatActivity {
         }, e -> { });
     }
 
+    /**
+     * Vẽ lại theo chip lọc và từ khoá đang nhập. Cờ loaded để lúc đang tải không hiện nhầm câu "Chưa có người nhận
+     * nào".
+     */
     private void render() {
         sections.removeAllViews();
         int shown = 0;
@@ -166,6 +180,7 @@ public class ContactsActivity extends AppCompatActivity {
         }
     }
 
+    /** Lọc theo từ khoá: khớp tên (không phân biệt dấu) hoặc số tài khoản (bỏ dấu cách). */
     private List<Dto.Recipient> filter(List<Dto.Recipient> list) {
         if (query.isEmpty()) return list;
         List<Dto.Recipient> out = new ArrayList<>();
@@ -175,6 +190,9 @@ public class ContactsActivity extends AppCompatActivity {
         return out;
     }
 
+    /**
+     * 1 nhóm gồm tiêu đề + khung chứa các dòng. deletable = true thì giữ lâu vào dòng để xoá khỏi danh bạ.
+     */
     private void addSection(String title, List<Dto.Recipient> list, boolean deletable) {
         addHeader(title);
         LinearLayout card = addCard();
@@ -202,6 +220,7 @@ public class ContactsActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Tiêu đề nhóm. */
     private void addHeader(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
@@ -211,12 +230,14 @@ public class ContactsActivity extends AppCompatActivity {
         sections.addView(tv);
     }
 
+    /** Khung trắng bo góc chứa các dòng của 1 nhóm, trả về danh sách bên trong để thêm dòng. */
     private LinearLayout addCard() {
         View card = getLayoutInflater().inflate(R.layout.view_card_list, sections, false);
         sections.addView(card);
         return card.findViewById(R.id.list);
     }
 
+    /** 1 dòng: ô tròn 2 chữ cái đầu, tên, dòng phụ. */
     private void addRow(LinearLayout list, String name, String sub, int avatarBg, int avatarText,
                         View.OnClickListener click, View.OnLongClickListener longClick) {
         View row = getLayoutInflater().inflate(R.layout.item_contact, list, false);
@@ -231,6 +252,7 @@ public class ContactsActivity extends AppCompatActivity {
         list.addView(row);
     }
 
+    /** Bấm chọn 1 người: trả kết quả về (chế độ chọn) hoặc mở màn Chuyển tiền. */
     private void choose(Dto.Recipient r) {
         if (pickMode) {
             setResult(RESULT_OK, new Intent().putExtra(EXTRA_RESULT, r));

@@ -28,11 +28,17 @@ import vn.edu.uit.bankingapp.ui.transfer.PinSheet;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 82: khoản vay của tôi – dư nợ, kỳ trả tiếp theo, lịch trả nợ (dữ liệu từ server). */
+/**
+ * Màn 82: khoản vay của tôi. Hiện dư nợ còn lại, tiến độ đã trả mấy kỳ, kỳ trả tiếp theo, lịch trả nợ, công tắc tự
+ * động trích nợ và 2 nút Trả kỳ này / Tất toán.
+ * Toàn bộ số liệu (lịch trả nợ chính thức, kỳ tiếp theo, lãi phạt quá hạn) do server tính và trả trong Dto.Loan.
+ * Mỗi thao tác xong server trả lại khoản vay mới, màn chỉ việc vẽ lại.
+ */
 public class LoanDetailActivity extends AppCompatActivity {
 
     private static final String EXTRA_CODE = "code";
 
+    /** code là mã hồ sơ vay. */
     public static void open(Context c, String code) {
         c.startActivity(new Intent(c, LoanDetailActivity.class).putExtra(EXTRA_CODE, code));
     }
@@ -40,8 +46,13 @@ public class LoanDetailActivity extends AppCompatActivity {
     private String code;
     private Dto.Loan loan;
     private boolean showAll = false;
+    /** Đang gán trạng thái công tắc từ dữ liệu server, bỏ qua sự kiện để không gọi API ngược lại. */
     private boolean binding = false;
 
+    /**
+     * Gắn công tắc tự động trích nợ và các nút. Gạt công tắc mà server báo lỗi thì show(loan) vẽ lại theo trạng
+     * thái cũ, công tắc tự quay về.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -78,17 +89,24 @@ public class LoanDetailActivity extends AppCompatActivity {
         });
     }
 
+    /** Tải lại khoản vay mỗi lần màn hiện lên. */
     @Override
     protected void onResume() {
         super.onResume();
         Loans.load(this, code, this::show);
     }
 
+    /** Nhận khoản vay mới từ server và vẽ lại. */
     private void show(Dto.Loan l) {
         loan = l;
         render();
     }
 
+    /**
+     * Vẽ toàn bộ màn. Phần lịch trả nợ mặc định chỉ hiện mấy kỳ quanh kỳ sắp tới cho gọn (2 kỳ trước + kỳ tới + 2
+     * kỳ sau), bấm "Xem đủ" mới hiện hết.
+     * Kỳ tới đang quá hạn thì số phải trả = tiền kỳ đó + lãi phạt (lateFee, server tính theo số ngày chậm).
+     */
     private void render() {
         if (loan == null) return;
         Dto.Loan a = loan;
@@ -159,6 +177,10 @@ public class LoanDetailActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.tvToggleAll)).setText(showAll ? "Thu gọn" : "Xem đủ " + rows.size() + " kỳ");
     }
 
+    /**
+     * Số ngày từ hôm nay tới hạn trả (âm = đã quá hạn). Đưa "hôm nay" về 0 giờ trước khi trừ để không bị lệch theo
+     * giờ trong ngày.
+     */
     private long daysUntil(Calendar due) {
         Calendar today = Calendar.getInstance();
         today.set(Calendar.HOUR_OF_DAY, 0);
@@ -168,6 +190,10 @@ public class LoanDetailActivity extends AppCompatActivity {
         return Math.round((due.getTimeInMillis() - today.getTimeInMillis()) / (double) TimeUnit.DAYS.toMillis(1));
     }
 
+    /**
+     * Trả kỳ tiếp theo từ tài khoản thanh toán. Kiểm tra số dư trước cho đỡ mất công nhập PIN, server vẫn kiểm tra
+     * lại.
+     */
     private void payNext() {
         if (loan == null || loan.next == null) return;
         Dto.LoanRow next = loan.next;
@@ -238,6 +264,7 @@ public class LoanDetailActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }

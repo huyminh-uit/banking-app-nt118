@@ -38,7 +38,12 @@ import vn.edu.uit.bankingapp.ui.SubScreenActivity;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 20 (và 96): nhập thông tin chuyển tiền. */
+/**
+ * Màn 20 (và 96): nhập thông tin chuyển tiền gồm ngân hàng nhận, số tài khoản, số tiền, nội dung.
+ * Màn này KHÔNG chuyển tiền. Nó chỉ kiểm tra dữ liệu nhập, tra tên người nhận rồi gói lại thành TransferRequest
+ * đưa sang ConfirmTransferActivity. Mọi kiểm tra ở đây (số dư, tối thiểu 10.000đ) chỉ để báo lỗi sớm cho người
+ * dùng, server vẫn kiểm tra lại hết khi nhận lệnh.
+ */
 public class TransferActivity extends AppCompatActivity {
 
     public static final long FACE_LIMIT = 10_000_000;   // trên mức này phải xác thực khuôn mặt
@@ -52,11 +57,18 @@ public class TransferActivity extends AppCompatActivity {
         c.startActivity(i);
     }
 
+    /** Ngân hàng nhận đang chọn, mặc định là chính Banking App (chuyển nội bộ). */
     private Banks.Bank bank = Banks.INTERNAL;
+    /** Tên chủ tài khoản nhận do server trả về. Còn null nghĩa là chưa tra được tên, nút Tiếp tục bị khoá. */
     private String receiverName = null;
+    /**
+     * Cờ chặn vòng lặp: code tự sửa chữ trong ô (thêm dấu cách, dấu chấm) cũng làm TextWatcher chạy lại, nên lúc
+     * đang tự sửa thì bỏ qua.
+     */
     private boolean formatting = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    /** Lệnh tra tên đang chờ 0,4 giây và request tra tên đang bay. Gõ thêm số thì huỷ cả hai rồi hẹn lại. */
     private Runnable pendingLookup;
     private Call<Dto.Lookup> lookupCall;
 
@@ -81,6 +93,10 @@ public class TransferActivity extends AppCompatActivity {
                 if (result.getResultCode() == RESULT_OK) finish();
             });
 
+    /**
+     * Dựng màn hình theo từng khối: tài khoản nguồn, người nhận gần đây, ngân hàng, số tài khoản, số tiền, nội
+     * dung. Cuối cùng điền sẵn nếu được mở từ QR / danh bạ / nút "Chuyển lại".
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -109,6 +125,7 @@ public class TransferActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.tvFromAccount)).setText(AccountStore.accountDisplay());
         tvFromBalance = findViewById(R.id.tvFromBalance);
         showBalance();
+        // Hiện số dư đang nhớ trên máy trước cho nhanh, rồi hỏi server lấy số mới nhất (có thể vừa nhận tiền)
         AccountStore.refresh(this, () -> {
             showBalance();
             validate();
@@ -184,16 +201,19 @@ public class TransferActivity extends AppCompatActivity {
         lookup();
     }
 
+    /** Dòng "Số dư: ..." dưới tài khoản nguồn. */
     private void showBalance() {
         tvFromBalance.setText("Số dư: " + Format.money(AccountStore.balance()) + " VND");
     }
 
+    /** Hàng "người nhận gần đây": tối đa 3 người, sau cùng là nút Thêm (mở danh bạ). */
     private void showRecent(LinearLayout row, List<Dto.Recipient> list) {
         row.removeAllViews();
         for (int i = 0; i < list.size() && i < 3; i++) addRecent(row, list.get(i));
         addAddButton(row);
     }
 
+    /** 1 ô tròn chữ cái đầu + tên gọi. Bấm vào thì điền luôn ngân hàng và số tài khoản của người đó. */
     private void addRecent(LinearLayout row, Dto.Recipient r) {
         View item = getLayoutInflater().inflate(R.layout.item_recent, row, false);
         TextView avatar = item.findViewById(R.id.tvAvatar);
@@ -204,6 +224,7 @@ public class TransferActivity extends AppCompatActivity {
         row.addView(item);
     }
 
+    /** Ô "+ Thêm" ở cuối hàng, mở danh bạ người nhận. */
     private void addAddButton(LinearLayout row) {
         View item = getLayoutInflater().inflate(R.layout.item_recent, row, false);
         TextView avatar = item.findViewById(R.id.tvAvatar);
@@ -223,10 +244,15 @@ public class TransferActivity extends AppCompatActivity {
         return Character.toUpperCase(last.charAt(0)) + last.substring(1);
     }
 
+    /** Mở danh bạ ở chế độ chọn (màn 21), kết quả về pickContact. */
     private void openContacts() {
         pickContact.launch(ContactsActivity.pickIntent(this));
     }
 
+    /**
+     * Điền người nhận đã chọn. Gán số tài khoản vào ô sẽ tự kích hoạt tra tên qua TextWatcher, không cần gọi
+     * lookup() ở đây.
+     */
     private void fillRecipient(String bankCode, String accountDigits) {
         bank = Banks.find(bankCode);
         bindBank();
@@ -234,13 +260,21 @@ public class TransferActivity extends AppCompatActivity {
         edtAmount.requestFocus();
     }
 
+    /** Vẽ lại ô ngân hàng: biểu tượng, tên viết tắt và nhãn "nội bộ" nếu là Banking App. */
     private void bindBank() {
         BankPickerSheet.bindTile(this, tvBankTile, bank);
         tvBankName.setText(bank.shortName);
         tvBankTag.setVisibility(bank.isInternal() ? View.VISIBLE : View.GONE);
     }
 
-    /** Tra tên chủ tài khoản qua API (đợi người dùng ngừng gõ 0,4 giây rồi mới hỏi). */
+    /**
+     * Tra tên chủ tài khoản (GET /accounts/lookup). Chạy lại mỗi khi đổi ngân hàng hoặc đổi số tài khoản.
+     * - Chưa đủ 6 số thì chưa tra.
+     * - Không tra ngay từng phím: hẹn 0,4 giây, người dùng gõ tiếp thì huỷ hẹn cũ, để khỏi bắn hàng chục request
+     * khi gõ 1 số tài khoản.
+     * - Kết quả về chậm mà người dùng đã sửa số khác thì bỏ, tránh hiện tên của số cũ cho số mới.
+     * - Không cho chuyển cho chính mình.
+     */
     private void lookup() {
         String d = Ui.digits(edtAccount.getText());
         receiverName = null;
@@ -283,21 +317,32 @@ public class TransferActivity extends AppCompatActivity {
         handler.postDelayed(pendingLookup, 400);
     }
 
+    /**
+     * Dòng kết quả tra tên dưới ô số tài khoản: xanh là tìm thấy, đỏ là lỗi (không tồn tại, tài khoản của chính
+     * mình...).
+     */
     private void showReceiver(String text, boolean ok) {
         tvReceiver.setVisibility(View.VISIBLE);
         tvReceiver.setText(text);
         tvReceiver.setTextColor(Ui.color(this, ok ? R.color.success : R.color.danger));
     }
 
+    /** Số tiền đang nhập, đã bỏ dấu chấm. Ô trống trả 0. */
     private long amount() {
         String d = Ui.digits(edtAmount.getText());
         return d.isEmpty() ? 0 : Long.parseLong(d);
     }
 
+    /** Nội dung chuyển khoản đã cắt khoảng trắng 2 đầu. */
     private String note() {
         return edtNote.getText() == null ? "" : edtNote.getText().toString().trim();
     }
 
+    /**
+     * Kiểm tra lại toàn bộ form sau mỗi thay đổi và quyết định bật / tắt nút Tiếp tục. Điều kiện bật: đã tra được
+     * tên người nhận, số tiền từ 10.000đ và không vượt số dư, có nội dung.
+     * Trên 10 triệu không phải lỗi, chỉ nhắc trước là bước sau cần quét khuôn mặt.
+     */
     private void validate() {
         if (btnContinue == null) return;
         long a = amount();
@@ -317,6 +362,7 @@ public class TransferActivity extends AppCompatActivity {
                 && a >= MIN_AMOUNT && !note().isEmpty());
     }
 
+    /** Huỷ lệnh tra tên đang hẹn và request đang bay để không trả kết quả về màn đã đóng. */
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
@@ -324,6 +370,10 @@ public class TransferActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
+    /**
+     * Gói dữ liệu đã nhập sang màn xác nhận. Màn xác nhận trả RESULT_OK (chuyển xong hoặc đã sang màn kết quả) thì
+     * màn này tự đóng theo.
+     */
     private void goConfirm() {
         TransferRequest req = new TransferRequest();
         req.bankCode = bank.code;
@@ -334,11 +384,15 @@ public class TransferActivity extends AppCompatActivity {
         confirm.launch(ConfirmTransferActivity.intent(this, req));
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
-    /** TextWatcher gọn: chỉ cần afterTextChanged. */
+    /**
+     * TextWatcher rút gọn, chỉ cần viết phần afterTextChanged. Nhiều màn khác cũng dùng lại lớp này: new
+     * TransferActivity.SimpleWatcher(s -> ...).
+     */
     public static class SimpleWatcher implements TextWatcher {
         public interface After { void run(Editable s); }
         private final After after;

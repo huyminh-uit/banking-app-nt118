@@ -1,3 +1,11 @@
+/**
+ * Mã OTP 6 số gửi qua email. Dùng cho đăng ký, quên / đổi mật khẩu, đổi email / SĐT và xác nhận thao tác quan trọng
+ * (ký hợp đồng vay, liên kết ví).
+ * Luồng: send() tạo mã, lưu BẢN BĂM vào bảng otp_codes (lộ CSDL cũng không đọc được mã), gửi mail, trả otpId → app
+ * gửi otpId + mã người dùng nhập → verify() → verifyToken (JWT 10 phút) → app gửi verifyToken kèm API bước tiếp theo.
+ * verifyToken mang theo purpose và payload, nên token xin để đổi email không dùng để đặt lại mật khẩu được, và email
+ * mới là cái đã khai lúc xin mã chứ không phải cái app gửi lại ở bước cuối.
+ */
 const crypto = require('crypto');
 const db = require('../db');
 const mailer = require('../utils/mailer');

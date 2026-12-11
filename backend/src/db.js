@@ -1,3 +1,10 @@
+/**
+ * Kết nối PostgreSQL dùng chung (pool 10 kết nối). Cả backend chỉ dùng 2 hàm: query() cho câu lệnh đơn, tx() cho
+ * chuỗi lệnh phải cùng thành công hoặc cùng huỷ.
+ * Quy ước: hàm nào nhận tham số tên client hoặc c thì đang chạy BÊN TRONG 1 transaction và phải dùng đúng client đó.
+ * Gọi db.query ở trong tx() là đi kết nối khác, nằm ngoài transaction, sẽ không thấy dòng đang khoá và không được
+ * ROLLBACK cùng.
+ */
 const { Pool, types } = require('pg');
 const config = require('./config');
 

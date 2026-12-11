@@ -1,6 +1,12 @@
 /**
- * Duyệt 2 lớp (người lập – người duyệt): các thao tác có rủi ro không được 1 người tự làm trọn.
- * Người lập gửi yêu cầu → nằm ở hàng chờ → người duyệt (khác người lập, đủ cấp) chấp thuận thì hệ thống mới thực hiện.
+ * Duyệt 2 lớp (người lập – người duyệt): thao tác có rủi ro không được 1 người tự làm trọn.
+ * Luồng: người lập gọi create() → 1 dòng trong bảng approvals ở trạng thái pending, CHƯA có gì xảy ra với dữ liệu
+ * thật → người duyệt (khác người lập, đủ cấp) gọi decide() → chấp thuận thì hàm tương ứng trong EXEC mới chạy và thay
+ * đổi dữ liệu.
+ * Mọi thứ cần để thực hiện được cất sẵn trong cột payload lúc lập (quyết định, lý do, hạn mức, nội dung thông
+ * báo...). Người duyệt chỉ đồng ý hoặc từ chối đúng nội dung đó, không sửa được.
+ * Thêm 1 loại việc cần duyệt: thêm tên vào TYPES, viết hàm cùng tên trong EXEC, rồi ở API của người lập gọi
+ * approvals.create({ type, payload, ... }).
  */
 const crypto = require('crypto');
 const db = require('../db');
@@ -20,6 +26,7 @@ const TYPES = {
     customer_unlock: 'Mở khoá tài khoản khách hàng',
     refund: 'Hoàn tiền tra soát',
     broadcast: 'Gửi thông báo hàng loạt',
+    promotion: 'Phát hành chương trình ưu đãi',
     param_change: 'Thay đổi tham số hệ thống'
 };
 
@@ -28,11 +35,17 @@ async function levelFor(amount) {
     return amount > await params.get('approval.supervisor_limit') ? 'director' : 'supervisor';
 }
 
+/**
+ * Nhân viên này có được duyệt yêu cầu a không: còn đang chờ, không phải do chính mình lập, có quyền duyệt, và yêu cầu
+ * cấp giám đốc thì chỉ giám đốc duyệt. Dùng để web biết có hiện nút Duyệt hay không; decide() vẫn kiểm tra lại từng
+ * điều kiện.
+ */
 function canDecide(staff, a) {
     if (a.status !== 'pending' || String(a.maker_id) === String(staff.id) || !rbac.has(staff, 'approvals.decide')) return false;
     return a.level === 'director' ? staff.role === 'director' : true;
 }
 
+/** Yêu cầu trả cho web, kèm 2 cờ tính theo người đang xem: canDecide (được duyệt không) và mine (do mình lập). */
 function toJson(a, staff) {
     return {
         id: a.id, code: a.code, type: a.type, typeName: TYPES[a.type] || a.type, status: a.status, level: a.level,
@@ -47,7 +60,10 @@ function toJson(a, staff) {
 const SELECT = `SELECT a.*, m.full_name AS maker_name, m.role AS maker_role, k.full_name AS checker_name, u.full_name AS customer_name
     FROM approvals a JOIN staff m ON m.id = a.maker_id LEFT JOIN staff k ON k.id = a.checker_id LEFT JOIN users u ON u.id = a.user_id`;
 
-/** Lập yêu cầu chờ duyệt. */
+/**
+ * Lập yêu cầu chờ duyệt. Cấp duyệt tự tính theo số tiền (levelFor) trừ khi nơi gọi chỉ định. CSDL có chỉ mục UNIQUE
+ * chặn 2 yêu cầu đang chờ cho cùng 1 hồ sơ (lỗi 23505 → ALREADY_PENDING). Việc lập yêu cầu cũng được ghi nhật ký.
+ */
 async function create(req, { type, userId = null, refType = null, refId = null, amount = 0, summary, payload = {}, note = null, level = null }) {
     const vn = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(2, 10).replace(/-/g, '');
     const code = `PD${vn}-${crypto.randomInt(1000, 9999)}`;
@@ -66,7 +82,14 @@ async function create(req, { type, userId = null, refType = null, refId = null, 
     return row;
 }
 
-// ---------- Việc hệ thống thực hiện khi yêu cầu được chấp thuận ----------
+/**
+ * Việc hệ thống thực hiện khi yêu cầu được chấp thuận, mỗi loại 1 hàm, tên hàm trùng type của yêu cầu. Hàm nhận
+ * client c của transaction trong decide(), yêu cầu a và người duyệt; trả về 1 câu mô tả kết quả để hiện cho người
+ * duyệt và ghi nhật ký.
+ * Các hàm đều tự kiểm tra lại trạng thái hiện tại của đối tượng (hồ sơ còn pending, tài khoản còn khoá, phiếu chưa
+ * hoàn tiền...) vì từ lúc lập tới lúc duyệt có thể đã có thay đổi. Điều kiện không còn đúng thì ném lỗi, cả
+ * transaction ROLLBACK và yêu cầu vẫn ở trạng thái chờ.
+ */
 const EXEC = {
     async loan_decision(c, a, checker) {
         if (a.payload.decision === 'approve') {
@@ -131,13 +154,34 @@ const EXEC = {
         return `Đã gửi thông báo tới ${r.rowCount} khách hàng`;
     },
 
+    async promotion(c, a, checker) {
+        const p = a.payload;
+        const code = 'UD' + a.code.slice(2).replace('-', '');
+        await c.query(
+            `INSERT INTO promotions (code, title, summary, body, category, starts_on, ends_on, created_by, approved_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+            [code, p.title, p.summary, p.body, p.category, p.startsOn, p.endsOn, a.maker_id, checker.id]);
+        let sent = 0;
+        if (p.notify) {
+            sent = (await c.query(`INSERT INTO notifications (user_id, type, title, body, icon)
+                SELECT id, 'promo', $1, $2, 'gift' FROM users WHERE status = 'active'`, [p.title, p.summary])).rowCount;
+        }
+        return `Đã phát hành ưu đãi ${code}` + (sent ? ` và gửi thông báo tới ${sent} khách hàng` : '');
+    },
+
     async param_change(c, a, checker) {
         await params.set(c, a.payload.key, a.payload.value, checker.id);
         return `Đã đổi tham số ${a.payload.key}: ${a.payload.old} → ${a.payload.value}`;
     }
 };
 
-/** Người duyệt quyết định. Chấp thuận thì việc được thực hiện ngay trong cùng 1 transaction. */
+/**
+ * Người duyệt quyết định. Từ chối bắt buộc có lý do.
+ * Trong 1 transaction: khoá dòng yêu cầu (2 người duyệt bấm cùng lúc thì người sau thấy "đã được xử lý"), kiểm tra
+ * lại nguyên tắc 4 mắt (không tự duyệt yêu cầu của mình), quyền và cấp duyệt, rồi nếu chấp thuận thì chạy EXEC ngay
+ * tại đây. Việc thực hiện và việc đổi trạng thái yêu cầu vì thế luôn cùng thành công hoặc cùng huỷ, không có cảnh "đã
+ * duyệt nhưng chưa giải ngân".
+ */
 async function decide(req, id, approve, note) {
     const checker = req.staff;
     const cleanNote = note ? String(note).trim().slice(0, 500) : null;

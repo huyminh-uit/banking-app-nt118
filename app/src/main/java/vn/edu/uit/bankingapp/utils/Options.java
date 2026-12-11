@@ -24,6 +24,7 @@ public class Options {
     private int selected;
     private Listener listener;
 
+    /** Tạo các ô lựa chọn trong parent. titles và subs đi theo cặp, selected là ô được chọn ban đầu. */
     public Options(LinearLayout parent, String[] titles, String[] subs, int selected) {
         LayoutInflater inf = LayoutInflater.from(parent.getContext());
         for (int i = 0; i < titles.length; i++) {
@@ -38,19 +39,23 @@ public class Options {
         select(selected);
     }
 
+    /** Đăng ký nghe khi đổi lựa chọn. Trả lại this để viết nối sau new Options(...). */
     public Options onChange(Listener l) {
         listener = l;
         return this;
     }
 
+    /** Vị trí ô đang chọn. */
     public int selected() {
         return selected;
     }
 
+    /** Đổi dòng mô tả của 1 ô (ví dụ cập nhật số tiền trả hằng tháng theo số tiền vay). */
     public void setSub(int index, String text) {
         ((TextView) rows.get(index).findViewById(R.id.tvSub)).setText(text);
     }
 
+    /** Chọn 1 ô: đổi hình nút tròn của tất cả các ô rồi báo cho listener. */
     public void select(int index) {
         selected = index;
         for (int i = 0; i < rows.size(); i++) {

@@ -39,6 +39,7 @@ import vn.edu.uit.bankingapp.ui.BalanceWatcher;
 import vn.edu.uit.bankingapp.ui.SubScreenActivity;
 import vn.edu.uit.bankingapp.ui.account.AccountActivity;
 import vn.edu.uit.bankingapp.ui.notification.NotificationsActivity;
+import vn.edu.uit.bankingapp.ui.promo.PromotionsActivity;
 import vn.edu.uit.bankingapp.ui.qr.MyQrActivity;
 import vn.edu.uit.bankingapp.ui.transfer.ContactsActivity;
 import vn.edu.uit.bankingapp.ui.transfer.TransferActivity;
@@ -52,6 +53,14 @@ import vn.edu.uit.bankingapp.utils.AppSettings;
 import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.Ui;
 
+/**
+ * Tab Trang chủ: thẻ số dư, 3 nút chính (chuyển tiền, nhận tiền, lịch sử), 8 ô tiện ích, dòng nhận xét
+ * chi tiêu và 3 giao dịch gần nhất.
+ * Dữ liệu lấy từ AccountStore. Vào màn là vẽ ngay bằng bản đã lưu trên máy (render) rồi mới hỏi server ở onResume,
+ * nên mở app không bị trắng màn trong lúc chờ mạng.
+ * Fragment này đăng ký nghe BalanceWatcher: đang ở Trang chủ mà có tiền vào / ra thì số dư và danh sách giao dịch
+ * tự cập nhật.
+ */
 public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
 
     private boolean balanceHidden = false;
@@ -73,6 +82,7 @@ public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
             R.color.success_soft, R.color.warning_soft, R.color.teal_soft, R.color.info_soft,
             R.color.ai_soft, R.color.accent_soft, R.color.primary_soft, R.color.divider};
 
+    /** Chỉ nạp layout, mọi việc gắn dữ liệu làm ở onViewCreated. */
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -80,6 +90,11 @@ public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
         return inflater.inflate(R.layout.fragment_home, container, false);
     }
 
+    /**
+     * Dựng Trang chủ: nền hồng tràn lên thanh trạng thái, lời chào theo giờ, nút ẩn / hiện số dư, các nút điều
+     * hướng, và 8 ô tiện ích tạo bằng vòng lặp từ 4 mảng ACTION_* ở trên (muốn thêm / đổi ô thì sửa 4 mảng đó, nhớ
+     * sửa cả onActionClick).
+     */
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
@@ -191,11 +206,15 @@ public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
         }
     }
 
+    /** Hiện số dư hoặc dãy chấm nếu đang ẩn. */
     private void showBalance() {
         tvBalance.setText(balanceHidden ? "••••••••" : Format.money(AccountStore.balance()));
     }
 
-    /** Dòng nhận xét trên thẻ AI: so chi tiêu tháng này với tháng trước. */
+    /**
+     * Dòng nhận xét trên thẻ AI: so tổng chi tháng này với tháng trước. Gọi GET thống kê 2 lần lồng nhau (tháng
+     * này xong mới gọi tháng trước). Tháng trước không chi gì thì không tính được phần trăm, chỉ báo số đã chi.
+     */
     private void loadInsight() {
         LocalDate now = LocalDate.now(Transaction.VN);
         String month = String.format(Locale.US, "%d-%02d", now.getYear(), now.getMonthValue());
@@ -213,11 +232,16 @@ public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
         }, e -> { }), e -> { });
     }
 
+    /** BalanceWatcher báo số dư vừa đổi (AccountStore đã được cập nhật trước khi gọi tới đây). */
     @Override
     public void onBalanceChanged() {
         render();
     }
 
+    /**
+     * Bấm 1 trong 8 ô tiện ích. Phân biệt bằng chính nhãn của ô, nên đổi chữ trong ACTION_LABELS thì phải đổi cả ở
+     * đây.
+     */
     private void onActionClick(String label) {
         switch (label) {
             case "Nạp ĐT":
@@ -239,7 +263,7 @@ public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
                 SubScreenActivity.open(requireContext(), SubScreenActivity.SCREEN_STATS);
                 break;
             case "Ưu đãi":
-                open(NotificationsActivity.class);
+                open(PromotionsActivity.class);
                 break;
             case "Xem thêm":
                 open(AllServicesActivity.class);
@@ -249,14 +273,17 @@ public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
         }
     }
 
+    /** Mở lịch sử giao dịch dạng màn riêng (có nút Back) thay vì chuyển tab. */
     private void openHistory() {
         SubScreenActivity.open(requireContext(), SubScreenActivity.SCREEN_HISTORY);
     }
 
+    /** Mở 1 màn không cần tham số. */
     private void open(Class<?> screen) {
         startActivity(new Intent(requireContext(), screen));
     }
 
+    /** 1 dòng giao dịch gần đây: mũi tên xanh là tiền vào, đỏ là tiền ra. Bấm vào mở chi tiết. */
     private void addTransaction(LayoutInflater inf, LinearLayout list, Transaction t) {
         View row = inf.inflate(R.layout.item_transaction, list, false);
         ImageView ic = row.findViewById(R.id.ivIcon);
@@ -284,6 +311,7 @@ public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
         loadInsight();
     }
 
+    /** Rời Trang chủ: trả màu thanh trạng thái và thôi nghe biến động số dư. */
     @Override
     public void onPause() {
         super.onPause();
@@ -291,20 +319,24 @@ public class HomeFragment extends Fragment implements BalanceWatcher.Listener {
         BalanceWatcher.clearListener(this);
     }
 
+    /** light = true: chữ giờ / pin màu đen (cho màn nền sáng). Trang chủ nền hồng nên cần false. */
     private void setLightStatusBar(boolean light) {
         if (getActivity() == null) return;
         WindowCompat.getInsetsController(getActivity().getWindow(), getActivity().getWindow().getDecorView())
                 .setAppearanceLightStatusBars(light);
     }
 
+    /** Viết tắt cho ContextCompat.getColor. */
     private int color(int resId) {
         return ContextCompat.getColor(requireContext(), resId);
     }
 
+    /** Đổi dp sang pixel. */
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density);
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show();
     }

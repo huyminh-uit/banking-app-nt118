@@ -1,8 +1,17 @@
+/**
+ * API /insights cho màn Phân tích chi tiêu: thẻ ngân sách + các nhận xét (GET /insights) và hỏi đáp về chi tiêu (POST
+ * /insights/ask).
+ * Số liệu luôn tính từ giao dịch thật trong sổ cái. Phần nhận xét là các quy tắc viết tay trong insightsOf(), không
+ * cần mô hình ngôn ngữ. Phần hỏi đáp thử gọi mô hình (services/llm.js), không được thì trả lời theo quy tắc.
+ * Gửi tiết kiệm và tất toán sổ (type savings) không tính là thu / chi, vì đó chỉ là chuyển tiền giữa 2 túi của cùng 1
+ * người.
+ */
 const express = require('express');
 const db = require('../db');
 const v = require('../utils/validate');
 const { money } = require('../utils/format');
 const { bad } = require('../utils/errors');
+const llm = require('../services/llm');
 const { requireAuth } = require('../middleware/auth');
 const { wrap } = require('../middleware/error');
 
@@ -20,6 +29,7 @@ function monthRange(offset) {
     return { start, end, month: label.getUTCMonth() + 1, year: label.getUTCFullYear() };
 }
 
+/** Tổng chi theo từng danh mục và tổng thu của 1 tháng (offset 0 = tháng này, -1 = tháng trước). */
 async function monthStats(accountId, offset) {
     const r = monthRange(offset);
     const cats = await db.query(
@@ -52,6 +62,14 @@ async function context(user) {
     };
 }
 
+/**
+ * Sinh tối đa 3 nhận xét từ số liệu tháng này so với tháng trước:
+ * 1. Danh mục chi nhiều nhất, chiếm bao nhiêu phần trăm, tăng hay giảm.
+ * 2. Tiền hoá đơn có ổn định không (lệch trong 15% coi là ổn định).
+ * 3. Gợi ý tiết kiệm: tháng này dư từ 1 triệu thì gợi ý gửi một nửa số dư (làm tròn xuống trăm nghìn) kèm số lãi ước
+ * tính; nếu không dư mà vượt ngân sách thì cảnh báo vượt.
+ * kind quyết định biểu tượng bên app: check (ổn), trend (cần để ý), savings (gợi ý).
+ */
 function insightsOf(c) {
     const items = [];
     const top = c.cur.categories[0];
@@ -91,6 +109,7 @@ function insightsOf(c) {
     return items;
 }
 
+// GET /insights — số liệu tháng này, ngân sách gợi ý và các nhận xét
 router.get('/', wrap(async (req, res) => {
     const c = await context(req.user);
     res.json({
@@ -102,6 +121,7 @@ router.get('/', wrap(async (req, res) => {
 
 // ---------- Hỏi đáp ----------
 
+/** Bỏ dấu + viết thường để so từ khoá trong câu hỏi. */
 function plain(s) {
     return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
 }
@@ -135,43 +155,29 @@ function ruleAnswer(q, c) {
         + (top ? `. Chi nhiều nhất: ${top}.` : '.') + ' Bạn có thể hỏi: "Tháng sau nên chi bao nhiêu?"';
 }
 
-async function geminiAnswer(q, c) {
-    const key = process.env.GEMINI_API_KEY;
-    if (!key) return null;
-    const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+/** Hỏi mô hình ngôn ngữ (OpenRouter hoặc Gemini, xem services/llm.js) dựa trên số liệu chi tiêu của khách. */
+async function aiAnswer(q, c) {
     const data = {
         thang: `${c.cur.month}/${c.cur.year}`, so_du: c.balance, tong_chi_thang_nay: c.cur.spent,
         tong_thu_thang_nay: c.cur.income, chi_theo_danh_muc: c.cur.categories,
         tong_chi_thang_truoc: c.prev.spent, trung_binh_3_thang: c.avg, dang_gui_tiet_kiem: c.savings,
         lai_suat_tiet_kiem: '1 tháng 3%, 3 tháng 4,5%, 6 tháng 5,2%, 12 tháng 5,8%/năm'
     };
-    const prompt = 'Bạn là trợ lý tài chính của ứng dụng Banking App. Trả lời ngắn gọn (tối đa 4 câu), bằng tiếng Việt, '
-        + 'chỉ dựa trên số liệu JSON sau (đơn vị VND), không bịa số liệu khác.\n'
-        + `Số liệu: ${JSON.stringify(data)}\nCâu hỏi: ${q}`;
-    try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 12000);
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-        });
-        clearTimeout(timer);
-        if (!r.ok) return null;
-        const j = await r.json();
-        const text = j.candidates && j.candidates[0] && j.candidates[0].content
-            && j.candidates[0].content.parts && j.candidates[0].content.parts.map((p) => p.text).join('').trim();
-        return text || null;
-    } catch (e) {
-        return null;
-    }
+    const system = 'Bạn là trợ lý phân tích chi tiêu của ứng dụng Banking App. Trả lời ngắn gọn (tối đa 4 câu), bằng tiếng Việt, không dùng markdown, '
+        + 'chỉ dựa trên số liệu JSON sau (đơn vị VND), không bịa số liệu khác và không khuyên đầu tư.\n'
+        + `Số liệu: ${JSON.stringify(data)}`;
+    const r = await llm.chat(system, [{ role: 'user', content: q }]);
+    return r ? { text: r.text.replace(/\*\*|__|^#+\s*/gm, '').trim(), source: r.source } : null;
 }
 
+// POST /insights/ask { question } — hỏi về chi tiêu. source cho biết câu trả lời đến từ mô hình hay từ bộ quy tắc
+// (rules)
 router.post('/ask', wrap(async (req, res) => {
     const q = v.str(req.body.question).slice(0, 300);
     if (!q) throw bad('EMPTY_QUESTION', 'Nhập câu hỏi');
     const c = await context(req.user);
-    const ai = await geminiAnswer(q, c);
-    res.json({ answer: ai || ruleAnswer(q, c), source: ai ? 'gemini' : 'rules' });
+    const ai = await aiAnswer(q, c);
+    res.json({ answer: ai ? ai.text : ruleAnswer(q, c), source: ai ? ai.source : 'rules' });
 }));
 
 module.exports = { router };

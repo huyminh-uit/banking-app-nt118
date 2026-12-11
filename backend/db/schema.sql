@@ -518,3 +518,116 @@ CREATE TABLE IF NOT EXISTS system_state (
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS score        JSONB;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS late_fee_paid BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS reminded_for VARCHAR(30);
+
+-- =====================================================================
+-- Bổ sung tháng 12/2026: hoá đơn tự động, tiết kiệm đáo hạn, thẻ tín dụng, giấy tờ hồ sơ, ưu đãi
+-- =====================================================================
+
+-- Hoá đơn trả bằng thẻ tín dụng không có dòng sổ cái tài khoản nên lưu riêng mã giao dịch thẻ
+ALTER TABLE bills ADD COLUMN IF NOT EXISTS paid_card_tx_id BIGINT;
+
+-- Đăng ký tự động thanh toán hoá đơn theo mã khách hàng
+CREATE TABLE IF NOT EXISTS bill_autopay (
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       BIGINT      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    service       VARCHAR(10) NOT NULL,
+    customer_code VARCHAR(20) NOT NULL,
+    enabled       BOOLEAN     NOT NULL DEFAULT true,
+    last_bill_id  BIGINT,                 -- hoá đơn gần nhất hệ thống đã thử trích
+    last_result   VARCHAR(15),            -- paid | insufficient
+    last_run_at   TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (user_id, service, customer_code)
+);
+
+-- Sổ tiết kiệm: theo dõi lãi đã trả hằng tháng và số lần tái tục
+ALTER TABLE savings ADD COLUMN IF NOT EXISTS months_paid   INT    NOT NULL DEFAULT 0;
+ALTER TABLE savings ADD COLUMN IF NOT EXISTS interest_paid BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE savings ADD COLUMN IF NOT EXISTS renewals      INT    NOT NULL DEFAULT 0;
+
+-- Giao dịch thẻ tín dụng (không đi qua tài khoản thanh toán, chỉ làm tăng / giảm dư nợ thẻ)
+CREATE TABLE IF NOT EXISTS card_transactions (
+    id            BIGSERIAL PRIMARY KEY,
+    card_id       BIGINT       NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    code          VARCHAR(20)  NOT NULL UNIQUE,
+    kind          VARCHAR(10)  NOT NULL,       -- purchase | payment | interest | fee
+    amount        BIGINT       NOT NULL CHECK (amount > 0),
+    merchant      VARCHAR(100),
+    note          VARCHAR(200),
+    balance_after BIGINT       NOT NULL,       -- dư nợ thẻ sau giao dịch
+    tx_id         BIGINT REFERENCES transactions(id),  -- dòng sổ cái tài khoản khi trả nợ thẻ
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_card_tx_card ON card_transactions(card_id, id DESC);
+
+-- Sao kê thẻ tín dụng: chốt ngày 25 hằng tháng, hạn thanh toán ngày 10 tháng sau
+CREATE TABLE IF NOT EXISTS card_statements (
+    id          BIGSERIAL PRIMARY KEY,
+    card_id     BIGINT      NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    period_from DATE        NOT NULL,
+    period_to   DATE        NOT NULL,          -- ngày chốt sao kê
+    due_date    DATE        NOT NULL,
+    opening     BIGINT      NOT NULL DEFAULT 0, -- dư nợ kỳ trước chuyển sang
+    spending    BIGINT      NOT NULL DEFAULT 0,
+    payments    BIGINT      NOT NULL DEFAULT 0,
+    charges     BIGINT      NOT NULL DEFAULT 0, -- lãi + phí phát sinh trong kỳ
+    balance     BIGINT      NOT NULL,           -- dư nợ cuối kỳ
+    min_due     BIGINT      NOT NULL,           -- số tiền thanh toán tối thiểu
+    paid        BIGINT      NOT NULL DEFAULT 0, -- đã trả sau ngày chốt
+    status      VARCHAR(10) NOT NULL DEFAULT 'due', -- due | partial | paid | overdue | closed (đã có sao kê mới hơn)
+    assessed    BOOLEAN     NOT NULL DEFAULT false, -- đã tính lãi / phí chậm trả sau hạn
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (card_id, period_to)
+);
+
+ALTER TABLE card_statements ADD COLUMN IF NOT EXISTS reminded BOOLEAN NOT NULL DEFAULT false;  -- đã nhắc trước hạn
+
+-- Giấy tờ khách tải lên kèm hồ sơ vay / hồ sơ thẻ tín dụng (file nằm trong thư mục uploads, không công khai)
+CREATE TABLE IF NOT EXISTS documents (
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind          VARCHAR(20)  NOT NULL,       -- salary | contract | business_license | lease | other
+    original_name VARCHAR(150) NOT NULL,
+    mime          VARCHAR(40)  NOT NULL,
+    size          INT          NOT NULL,
+    file_path     VARCHAR(200) NOT NULL,
+    loan_id       BIGINT REFERENCES loans(id) ON DELETE SET NULL,
+    credit_app_id BIGINT REFERENCES credit_applications(id) ON DELETE SET NULL,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_documents_loan ON documents(loan_id);
+CREATE INDEX IF NOT EXISTS idx_documents_credit ON documents(credit_app_id);
+
+-- Chương trình ưu đãi hiển thị trong app (nhân viên lập, kiểm soát viên duyệt)
+CREATE TABLE IF NOT EXISTS promotions (
+    id          BIGSERIAL PRIMARY KEY,
+    code        VARCHAR(20)  NOT NULL UNIQUE,
+    title       VARCHAR(100) NOT NULL,
+    summary     VARCHAR(160) NOT NULL,
+    body        VARCHAR(1500) NOT NULL,
+    category    VARCHAR(12)  NOT NULL DEFAULT 'other',  -- card | loan | savings | payment | other
+    starts_on   DATE         NOT NULL,
+    ends_on     DATE         NOT NULL,
+    status      VARCHAR(10)  NOT NULL DEFAULT 'active', -- active | ended
+    created_by  BIGINT REFERENCES staff(id),
+    approved_by BIGINT REFERENCES staff(id),
+    ended_by    BIGINT REFERENCES staff(id),
+    ended_at    TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- Nhật ký hỏi đáp của Trợ lý AI (để ngân hàng giám sát chất lượng trả lời); helpful = đánh giá của khách
+CREATE TABLE IF NOT EXISTS assistant_logs (
+    id         BIGSERIAL PRIMARY KEY,
+    user_id    BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question   VARCHAR(500) NOT NULL,
+    answer     VARCHAR(2000) NOT NULL,
+    source     VARCHAR(12)  NOT NULL,          -- openrouter | gemini | rules
+    actions    VARCHAR(100),
+    ms         INT          NOT NULL DEFAULT 0, -- thời gian trả lời
+    helpful    BOOLEAN,
+    created_at TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_assistant_logs_time ON assistant_logs(created_at DESC);
+-- Mở hội thoại của 1 khách trên web nội bộ: lấy theo khách, mới nhất trước
+CREATE INDEX IF NOT EXISTS idx_assistant_logs_user ON assistant_logs(user_id, id DESC);

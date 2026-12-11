@@ -22,6 +22,10 @@ public final class Steps {
         show(root, current);
     }
 
+    /**
+     * Tô thanh 3 bước tới bước current, giữ nguyên nhãn có sẵn trong layout. Màn không có thanh bước (không tìm
+     * thấy R.id.steps) thì bỏ qua.
+     */
     public static void show(View root, int current) {
         View steps = root.findViewById(R.id.steps);
         if (steps == null) return;

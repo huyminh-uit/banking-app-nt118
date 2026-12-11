@@ -18,9 +18,11 @@ import vn.edu.uit.bankingapp.R;
 import vn.edu.uit.bankingapp.utils.Ui;
 
 /**
- * Dùng chung cho màn OTP (08) và Tạo mã PIN (09):
- * - 6 ô hiện mã (OTP hiện số, PIN hiện chấm)
- * - bàn phím số tự vẽ.
+ * Ô nhập mã 6 số + bàn phím số tự vẽ, dùng chung cho màn OTP (08) và Tạo mã PIN (09). OTP hiện chữ số, PIN hiện
+ * chấm tròn (masked = true).
+ * Tự vẽ bàn phím thay vì dùng bàn phím của điện thoại để bố cục màn hình không bị bàn phím đẩy lên, và PIN không
+ * lọt vào gợi ý / bộ nhớ của bàn phím bên ngoài.
+ * Lớp này không phải View: nó nhận sẵn 2 khung trống trong layout (hàng ô và lưới phím) rồi tự thêm view con vào.
  */
 public class CodePad {
 
@@ -52,10 +54,12 @@ public class CodePad {
         render();
     }
 
+    /** Mã đang nhập. */
     public String code() {
         return code.toString();
     }
 
+    /** Gán lại mã (thường là set("") để xoá) và bỏ trạng thái báo lỗi. */
     public void set(String value) {
         code.setLength(0);
         code.append(value);
@@ -72,6 +76,7 @@ public class CodePad {
         boxes.postDelayed(() -> set(""), 450);
     }
 
+    /** Tạo 6 ô. Mỗi ô có sẵn cả chữ số lẫn chấm tròn chồng lên nhau, render() sẽ chọn hiện cái nào. */
     private void buildBoxes() {
         boxes.removeAllViews();
         for (int i = 0; i < LENGTH; i++) {
@@ -101,6 +106,7 @@ public class CodePad {
         }
     }
 
+    /** Vẽ lại 6 ô theo mã hiện tại: ô đang chờ nhập viền hồng, đang báo sai thì cả 6 ô viền đỏ. */
     private void render() {
         for (int i = 0; i < LENGTH; i++) {
             FrameLayout box = (FrameLayout) boxes.getChildAt(i);
@@ -121,6 +127,9 @@ public class CodePad {
         }
     }
 
+    /**
+     * Tạo 12 phím theo thứ tự trong KEYS. Phím rỗng (bên trái số 0) chỉ để giữ chỗ nên không gắn sự kiện bấm.
+     */
     private void buildKeypad(GridLayout keypad, Consumer<String> onKey) {
         TypedValue ripple = new TypedValue();
         c.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);

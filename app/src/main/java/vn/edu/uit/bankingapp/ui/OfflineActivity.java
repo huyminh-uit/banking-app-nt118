@@ -33,6 +33,10 @@ public class OfflineActivity extends AppCompatActivity {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
+    /**
+     * Máy có đang có đường ra Internet không (Wi-Fi hoặc 4G). Chỉ kiểm tra kết nối của máy, không kiểm tra server
+     * của mình có sống không.
+     */
     public static boolean isOnline(Context c) {
         ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
         if (cm == null) return true;
@@ -55,6 +59,10 @@ public class OfflineActivity extends AppCompatActivity {
         }
     };
 
+    /**
+     * Đăng ký nghe mạng: có lại là tự đóng màn. Chặn phím Back: đang mất mạng thì Back đưa app xuống nền chứ không
+     * quay lại màn bên dưới.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -77,6 +85,7 @@ public class OfflineActivity extends AppCompatActivity {
         if (cm != null) cm.registerDefaultNetworkCallback(callback);
     }
 
+    /** Nút Thử lại: có mạng thì đóng màn, chưa có thì rung biểu tượng Wi-Fi và báo. */
     private void retry() {
         if (isOnline(this)) {
             finish();
@@ -87,6 +96,7 @@ public class OfflineActivity extends AppCompatActivity {
         Toast.makeText(this, "Vẫn chưa có kết nối mạng", Toast.LENGTH_SHORT).show();
     }
 
+    /** Bỏ cờ đang hiện (để lần mất mạng sau mở lại được) và gỡ nghe mạng. */
     @Override
     protected void onDestroy() {
         showing = false;

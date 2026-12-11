@@ -57,6 +57,11 @@ import vn.edu.uit.bankingapp.ui.payment.TopUpActivity;
 import vn.edu.uit.bankingapp.ui.profile.SecuritySettingsActivity;
 import vn.edu.uit.bankingapp.ui.stats.AiAnalysisActivity;
 
+/**
+ * Màn tìm kiếm chức năng (kính lúp ở Trang chủ). Không gọi server: toàn bộ các mục tìm được khai báo sẵn trong
+ * onCreate bằng add(), mỗi mục có tên, từ khoá phụ không dấu và việc cần làm khi bấm.
+ * Thêm chức năng mới vào app thì nhớ thêm 1 dòng add() ở đây để người dùng tìm ra.
+ */
 public class SearchActivity extends AppCompatActivity {
 
     private static final Locale VI = Locale.forLanguageTag("vi-VN");
@@ -67,6 +72,7 @@ public class SearchActivity extends AppCompatActivity {
         final String group, title, keywords;
         final Runnable action;
 
+        /** keywords là các từ người dùng có thể gõ mà không nằm trong tên, viết không dấu. */
         Item(String group, String title, String keywords, Runnable action) {
             this.group = group;
             this.title = title;
@@ -81,6 +87,7 @@ public class SearchActivity extends AppCompatActivity {
     private LinearLayout results;
     private TextView tvEmpty;
 
+    /** Khai báo danh sách mục tìm kiếm, gắn ô tìm và bật bàn phím ngay khi vào màn. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -132,6 +139,8 @@ public class SearchActivity extends AppCompatActivity {
                 () -> open(ScanQrActivity.class));
         add("Chức năng", "Thông báo", "thong bao bien dong",
                 () -> open(NotificationsActivity.class));
+        add("Chức năng", "Ưu đãi", "uu dai khuyen mai hoan tien",
+                () -> open(vn.edu.uit.bankingapp.ui.promo.PromotionsActivity.class));
         add("Chức năng", "Thẻ của tôi", "the ghi no napas visa khoa the",
                 () -> MyCardsActivity.open(this));
         add("Chức năng", "Mở thẻ Visa", "mo the visa quoc te ghi no",
@@ -198,6 +207,7 @@ public class SearchActivity extends AppCompatActivity {
                 .show(WindowInsetsCompat.Type.ime()));
     }
 
+    /** Thêm 1 mục vào danh sách tìm kiếm. */
     private void add(String group, String title, String keywords, Runnable action) {
         items.add(new Item(group, title, keywords, action));
     }
@@ -209,6 +219,10 @@ public class SearchActivity extends AppCompatActivity {
         return n.replace('đ', 'd').trim();
     }
 
+    /**
+     * Lọc và vẽ kết quả theo từng nhóm. So khớp trên chuỗi đã bỏ dấu + viết thường của "tên + từ khoá", nên gõ
+     * "hoa don" hay "hoá đơn" đều ra. Ô trống thì hiện tất cả.
+     */
     private void search(String raw) {
         String q = norm(raw);
         btnClear.setVisibility(raw.isEmpty() ? View.GONE : View.VISIBLE);
@@ -233,6 +247,7 @@ public class SearchActivity extends AppCompatActivity {
         if (found == 0) tvEmpty.setText("Không tìm thấy kết quả cho “" + raw.trim() + "”");
     }
 
+    /** Tên nhóm kết quả. */
     private void addHeader(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
@@ -243,6 +258,7 @@ public class SearchActivity extends AppCompatActivity {
         results.addView(tv);
     }
 
+    /** 1 dòng kết quả có hiệu ứng gợn khi bấm. */
     private void addRow(Item it) {
         TextView tv = new TextView(this);
         tv.setText(it.title);
@@ -258,14 +274,17 @@ public class SearchActivity extends AppCompatActivity {
         results.addView(tv);
     }
 
+    /** Mở 1 màn không cần tham số. */
     private void open(Class<?> screen) {
         startActivity(new Intent(this, screen));
     }
 
+    /** Đổi dp sang pixel. */
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }

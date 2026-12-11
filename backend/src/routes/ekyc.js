@@ -1,3 +1,9 @@
+/**
+ * API /me/ekyc: khách gửi hồ sơ xác thực CCCD (thông tin + ảnh 2 mặt thẻ + ảnh chân dung) và xem trạng thái hồ sơ.
+ * Server KHÔNG tự duyệt. Hồ sơ vào trạng thái pending, nhân viên xem ảnh trên web nội bộ rồi duyệt hoặc từ chối
+ * (admin/ekyc.js). Duyệt xong tài khoản mới được nâng hạn mức, mở thẻ quốc tế, vay, và có khuôn mặt mẫu để xác thực
+ * giao dịch lớn.
+ */
 const express = require('express');
 const db = require('../db');
 const v = require('../utils/validate');
@@ -12,11 +18,13 @@ const { wrap } = require('../middleware/error');
 const router = express.Router();
 router.use(requireAuth);
 
+/** '15/04/2004' → '2004-04-15' (dạng CSDL lưu), sai định dạng trả null. */
 function parseDate(s) {
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v.str(s));
     return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
 }
 
+/** Hồ sơ eKYC trả cho app: trạng thái, lý do từ chối (nếu có), giờ gửi, giờ duyệt. */
 function requestJson(r) {
     if (!r) return null;
     return { id: r.id, status: r.status, reason: r.reason, createdAt: r.created_at, reviewedAt: r.reviewed_at };
@@ -49,6 +57,7 @@ router.post('/', uploads.images.fields([{ name: 'front', maxCount: 1 }, { name: 
         const idNumber = v.digits(req.body.idNumber);
         if (!/^\d{12}$/.test(idNumber)) throw bad('INVALID_ID', 'Số CCCD gồm 12 chữ số');
         const name = upperVi(v.fullName(req.body.fullName));
+        // Họ tên trên CCCD phải trùng tên đã đăng ký tài khoản. Chặn luôn việc dùng CCCD của người khác để xác thực
         if (name !== u.full_name) throw bad('NAME_MISMATCH', 'Họ tên trên CCCD không khớp với tên đăng ký tài khoản');
         const dob = parseDate(req.body.dob);
         if (!dob) throw bad('INVALID_DOB', 'Ngày sinh không hợp lệ (dd/MM/yyyy)');
@@ -70,6 +79,8 @@ router.post('/', uploads.images.fields([{ name: 'front', maxCount: 1 }, { name: 
         }
         if (faceCheck === 'no_face') throw bad('NO_FACE', 'Không thấy rõ khuôn mặt trong ảnh chân dung, vui lòng chụp lại');
 
+        // Ảnh lưu ra đĩa trước, CSDL chỉ lưu đường dẫn. Vector khuôn mặt của ảnh chân dung (128 số) lưu kèm hồ sơ;
+        // khi nhân viên duyệt, vector này được chép sang users.face_descriptor làm mẫu so khớp
         const folder = `ekyc/${u.id}`;
         const paths = [uploads.save(folder, front.buffer), uploads.save(folder, back.buffer), uploads.save(folder, selfie.buffer)];
         const r = await db.tx(async (c) => {

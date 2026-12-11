@@ -21,6 +21,11 @@ public final class Timeline {
 
     private Timeline() {}
 
+    /**
+     * Thêm 1 bước vào cột tiến trình. Mỗi bước gồm cột trái (chấm tròn + đường kẻ nối xuống bước dưới) và cột phải
+     * (tiêu đề + mô tả). Chấm xanh có dấu tích = xong, cam = đang làm, viền xám = chưa tới. last = true là bước
+     * cuối nên không vẽ đường nối.
+     */
     public static void add(LinearLayout parent, int state, String title, String sub, boolean last) {
         Context c = parent.getContext();
         LinearLayout row = new LinearLayout(c);

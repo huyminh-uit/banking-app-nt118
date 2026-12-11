@@ -15,6 +15,7 @@ router.use(requireAuth);
 
 const MAX_AGE_DAYS = 60;   // chỉ nhận tra soát trong 60 ngày kể từ ngày giao dịch
 
+/** Phiếu tra soát trả cho app. open = còn đang xử lý (trạng thái open hoặc processing). */
 function json(c) {
     const open = c.status === 'open' || c.status === 'processing';
     return {
@@ -32,7 +33,9 @@ router.get('/', wrap(async (req, res) => {
     res.json({ items: r.rows.map(json), categories: Object.entries(CATEGORIES).map(([key, name]) => ({ key, name })) });
 }));
 
-// POST /cases { txId, category, description }
+// POST /cases { txId, category, description } — gửi yêu cầu tra soát cho 1 giao dịch CỦA MÌNH, trong vòng 60 ngày, và
+// giao dịch đó chưa có phiếu nào đang mở. Hạn xử lý (due_at) = bây giờ + số giờ SLA lấy từ tham số case.sla_hours
+// (đổi được trên web nội bộ). Mô tả ban đầu được ghi luôn thành dòng trao đổi đầu tiên của phiếu
 router.post('/', wrap(async (req, res) => {
     const category = v.str(req.body.category);
     if (!CATEGORIES[category]) throw bad('INVALID_CATEGORY', 'Chọn loại vấn đề cần tra soát');
@@ -60,6 +63,7 @@ router.post('/', wrap(async (req, res) => {
     res.status(201).json(json({ ...c, tx_code: tx.code, tx_amount: tx.amount }));
 }));
 
+/** Lấy phiếu theo mã, chỉ khi là phiếu của người đang đăng nhập. */
 async function mine(userId, code) {
     const c = (await db.query(`${SELECT} WHERE c.code = $1 AND c.user_id = $2`, [v.str(code), userId])).rows[0];
     if (!c) throw notFound('Không tìm thấy yêu cầu tra soát');

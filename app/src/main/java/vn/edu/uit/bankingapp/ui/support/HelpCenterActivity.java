@@ -27,6 +27,10 @@ public class HelpCenterActivity extends AppCompatActivity {
             "Quên mã PIN thì đặt lại thế nào?",
             "Chuyển tiền có mất phí không?"};
 
+    /**
+     * Ô hỏi và 4 câu hỏi thường gặp đều dẫn sang trợ lý AI với câu hỏi điền sẵn. Bên dưới là các lối liên hệ người
+     * thật: chat nhân viên, gọi tổng đài, tra soát giao dịch, tìm ATM.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -64,6 +68,7 @@ public class HelpCenterActivity extends AppCompatActivity {
         addRow(others, R.drawable.ic_language, R.color.teal, "Tìm chi nhánh / ATM gần nhất", () -> Support.findAtm(this));
     }
 
+    /** 1 dòng menu. */
     private void addRow(LinearLayout parent, int icon, int color, String title, Runnable action) {
         View row = getLayoutInflater().inflate(R.layout.item_menu_row, parent, false);
         row.findViewById(R.id.iconBox).setBackgroundTintList(Ui.tint(this, R.color.bg_app));

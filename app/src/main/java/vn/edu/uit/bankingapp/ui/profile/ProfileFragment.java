@@ -38,8 +38,10 @@ import vn.edu.uit.bankingapp.ui.account.SavingsActivity;
 import vn.edu.uit.bankingapp.ui.auth.CreatePinActivity;
 import vn.edu.uit.bankingapp.ui.auth.LoginActivity;
 
+/** Tab Cá nhân: thẻ thông tin (tên, SĐT, số tài khoản, trạng thái eKYC), 2 nhóm menu và nút Đăng xuất. */
 public class ProfileFragment extends Fragment {
 
+    /** Chỉ nạp layout. */
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -47,6 +49,7 @@ public class ProfileFragment extends Fragment {
         return inflater.inflate(R.layout.fragment_profile, container, false);
     }
 
+    /** Tạo các dòng menu bằng addRow. Thêm mục mới thì thêm 1 dòng addRow vào nhóm tương ứng. */
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
@@ -93,6 +96,11 @@ public class ProfileFragment extends Fragment {
         }, e -> { });
     }
 
+    /**
+     * Đổ thông tin tài khoản vào thẻ đầu trang. Nhãn eKYC: đã xác thực thì xanh, chưa thì cam và bấm được để vào
+     * luồng xác thực CCCD.
+     * SĐT thay dấu cách thường bằng dấu cách không ngắt (\u00A0) để số không bị xuống dòng giữa chừng.
+     */
     private void render() {
         View view = getView();
         if (view == null) return;
@@ -114,14 +122,17 @@ public class ProfileFragment extends Fragment {
         iv.setVisibility(bmp == null ? View.GONE : View.VISIBLE);
     }
 
+    /** Mở 1 màn không cần tham số. */
     private void open(Class<?> screen) {
         startActivity(new Intent(requireContext(), screen));
     }
 
+    /** Mở màn Bảo mật & cài đặt. */
     private void openSecurity() {
         startActivity(new Intent(requireContext(), SecuritySettingsActivity.class));
     }
 
+    /** 1 dòng menu: biểu tượng màu, tiêu đề, việc cần làm khi bấm. */
     private void addRow(LinearLayout group, @DrawableRes int icon, @ColorRes int color,
                         String title, Runnable onClick) {
         View row = getLayoutInflater().inflate(R.layout.item_menu_row, group, false);

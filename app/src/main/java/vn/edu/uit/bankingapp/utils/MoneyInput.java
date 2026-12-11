@@ -9,6 +9,11 @@ public final class MoneyInput {
 
     private MoneyInput() {}
 
+    /**
+     * Gắn vào 1 ô nhập để nó tự thêm dấu chấm khi gõ. onChange (có thể null) được gọi sau mỗi lần thay đổi.
+     * Cờ busy chặn vòng lặp vì việc tự sửa chữ cũng kích hoạt lại TextWatcher. Giới hạn 13 chữ số cho vừa kiểu
+     * long.
+     */
     public static void attach(EditText edt, Runnable onChange) {
         edt.addTextChangedListener(new TextWatcher() {
             private boolean busy;
@@ -32,6 +37,7 @@ public final class MoneyInput {
         });
     }
 
+    /** Số tiền đang nhập (đã bỏ dấu chấm), ô trống trả 0. */
     public static long value(EditText edt) {
         String d = Ui.digits(edt.getText());
         if (d.isEmpty()) return 0;
@@ -39,6 +45,7 @@ public final class MoneyInput {
         return Long.parseLong(d);
     }
 
+    /** Điền sẵn 1 số tiền vào ô. */
     public static void set(EditText edt, long value) {
         edt.setText(Format.money(value));
         edt.setSelection(edt.length());

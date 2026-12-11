@@ -41,6 +41,10 @@ public final class Support {
                 .show();
     }
 
+    /**
+     * Mở ứng dụng email với địa chỉ hỗ trợ điền sẵn. Máy không có app email thì hiện địa chỉ để người dùng tự
+     * chép.
+     */
     public static void email(Context c) {
         Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + EMAIL))
                 .putExtra(Intent.EXTRA_SUBJECT, "Hỗ trợ Banking App");
@@ -86,6 +90,7 @@ public final class Support {
         dialog.show();
     }
 
+    /** 1 dòng trong bảng hỗ trợ: biểu tượng, tiêu đề, mô tả, mũi tên. */
     private static void addRow(Context c, LinearLayout list, int icon, int color, int soft,
                                String title, String sub, Runnable action) {
         View row = LayoutInflater.from(c).inflate(R.layout.item_account_row, list, false);

@@ -32,12 +32,17 @@ public class SubScreenActivity extends AppCompatActivity {
     private static final String EXTRA_SCREEN = "screen";
     private static final String ARG_STANDALONE = "standalone";
 
+    /** screen là SCREEN_HISTORY hoặc SCREEN_STATS. */
     public static void open(Context context, String screen) {
         Intent i = new Intent(context, SubScreenActivity.class);
         i.putExtra(EXTRA_SCREEN, screen);
         context.startActivity(i);
     }
 
+    /**
+     * Đặt Fragment tương ứng vào khung, kèm tham số standalone = true để Fragment biết mình đang đứng riêng và
+     * hiện nút Back. Chỉ thêm ở lần tạo đầu; xoay màn hình thì hệ thống tự khôi phục Fragment.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

@@ -1,3 +1,11 @@
+/**
+ * Tra soát, khiếu nại: phiếu khách gửi từ app khi giao dịch có vấn đề (chuyển nhầm, bị trừ tiền mà chưa nhận dịch
+ * vụ...). Nhân viên nhận phiếu, trao đổi với khách, rồi đóng phiếu với kết quả "đã giải quyết" hoặc "từ chối khiếu
+ * nại".
+ * Nếu phải trả lại tiền cho khách thì lập đề nghị hoàn tiền ngay trong phiếu. Hoàn tiền là việc đụng tới tiền nên
+ * không làm trực tiếp: người khác duyệt ở Hàng chờ phê duyệt thì tiền mới về tài khoản khách, và mỗi phiếu chỉ hoàn
+ * được 1 lần. Phía server: backend/src/admin/cases.js.
+ */
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { can } from '../session.js';
@@ -5,11 +13,18 @@ import { go } from '../route.js';
 import { vnd, money, dateTime, ago, remaining, CASE, APPROVAL, TX_TYPE } from '../format.js';
 import { Card, Loading, ErrorBox, Empty, Rows, StatusBadge, Badge, Button, Tabs, FormModal, ReasonModal, Note, toast, useLoad } from '../ui.jsx';
 
+/** Nhãn thời hạn xử lý: "còn 5 giờ" hoặc "trễ 2 ngày" (đỏ). Phiếu đã đóng thì không tính hạn nữa. */
 function Due({ c }) {
     if (c.status === 'resolved' || c.status === 'rejected') return <span className="muted">—</span>;
     return <Badge tone={c.overdue ? 'red' : 'gray'}>{remaining(c.dueAt)}</Badge>;
 }
 
+/**
+ * Chi tiết phiếu: nội dung khiếu nại, giao dịch bị khiếu nại, dòng trao đổi, và các đề nghị hoàn tiền.
+ * Ô trả lời có lựa chọn "ghi chú nội bộ": ghi chú nội bộ chỉ nhân viên thấy, còn trả lời thường thì khách đọc được
+ * trong app. Gửi nhầm chế độ là khách đọc được ghi chú nội bộ, nên trên giao diện 2 loại hiện khác màu.
+ * Đang có 1 đề nghị hoàn tiền chờ duyệt (pendingRefund) thì không lập thêm được.
+ */
 function Detail({ id }) {
     const { data: c, error, loading, reload } = useLoad(() => api('/cases/' + id), [id]);
     const [dialog, setDialog] = useState(null);
@@ -105,6 +120,10 @@ function Detail({ id }) {
     );
 }
 
+/**
+ * Danh sách phiếu. Thẻ "Đang xử lý" (active) gộp cả phiếu mới và phiếu đang làm, nên gọi API với status rỗng. Tick
+ * "của tôi" để chỉ xem phiếu mình đã nhận.
+ */
 function List({ counts }) {
     const [status, setStatus] = useState('active');
     const [mine, setMine] = useState(false);
@@ -129,6 +148,7 @@ function List({ counts }) {
     );
 }
 
+/** #/cases là danh sách, #/cases/3 là phiếu 3. */
 export default function Cases({ param, counts }) {
     return param ? <Detail id={param} /> : <List counts={counts} />;
 }

@@ -30,9 +30,16 @@ import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.MoneyInput;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 88: ví đã liên kết; màn 90: hộp thoại huỷ liên kết. */
+/**
+ * Màn 88: quản lý các ví đã liên kết; màn 90 là hộp thoại huỷ liên kết.
+ * Mỗi ví 1 thẻ: trạng thái, đã dùng bao nhiêu trong hạn mức hôm nay, công tắc cho phép trừ tiền, và 4 nút nạp vào
+ * ví / rút về / đổi hạn mức / huỷ liên kết. Bên dưới là lịch sử nạp rút qua ví.
+ * Ví ở đây là mô phỏng: "nạp vào ví" là trừ tiền tài khoản và ghi 1 giao dịch loại ví trên server của mình, không
+ * gọi sang MoMo / ZaloPay thật.
+ */
 public class LinkedWalletsActivity extends AppCompatActivity {
 
+    /** Chỉ dựng khung, dữ liệu tải ở onResume. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -42,12 +49,14 @@ public class LinkedWalletsActivity extends AppCompatActivity {
         Ui.topBar(this, "Liên kết ví điện tử");
     }
 
+    /** Tải lại ví + giao dịch qua ví mỗi lần màn hiện lên. */
     @Override
     protected void onResume() {
         super.onResume();
         Wallets.refresh(this, this::render);
     }
 
+    /** Vẽ lại các thẻ ví và lịch sử. Huỷ liên kết hết thì đóng màn để quay về danh sách ví. */
     private void render() {
         List<Wallets.Wallet> linked = Wallets.linked(this);
         if (linked.isEmpty()) {
@@ -86,6 +95,10 @@ public class LinkedWalletsActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 1 thẻ ví. Thanh tiến độ dùng thang 1000 (không phải 100) cho mịn; đã dùng 1 chút thì vẫn cho hiện tối thiểu
+     * 1 đoạn ngắn để người dùng thấy là có dùng.
+     */
     private View walletCard(LinearLayout parent, Wallets.Wallet w) {
         View card = getLayoutInflater().inflate(R.layout.item_linked_wallet, parent, false);
         WalletsActivity.tile(card.findViewById(R.id.tvTile), w);
@@ -122,6 +135,12 @@ public class LinkedWalletsActivity extends AppCompatActivity {
         return card;
     }
 
+    /**
+     * Đổi hạn mức ngày: chọn 1 trong các mức cố định, khác mức cũ thì phải nhập PIN mới lưu. pinToken nhận được sau
+     * khi nhập đúng PIN được gửi kèm lên server, server kiểm tra lại token đó chứ không tin là app đã hỏi PIN.
+     * Biến chosen là mảng 1 phần tử vì lambda trong Java chỉ dùng được biến không đổi, muốn ghi lại lựa chọn thì
+     * phải bọc trong mảng.
+     */
     private void changeLimit(Wallets.Wallet w) {
         String[] labels = new String[Wallets.LIMITS.length];
         int checked = 0;
@@ -141,7 +160,7 @@ public class LinkedWalletsActivity extends AppCompatActivity {
                             new PinSheet.Listener() {
                                 @Override
                                 public void onSuccess(String pinToken) {
-                                    Wallets.setLimit(LinkedWalletsActivity.this, w.key, value, ok -> {
+                                    Wallets.setLimit(LinkedWalletsActivity.this, w.key, value, pinToken, ok -> {
                                         if (ok) Toast.makeText(LinkedWalletsActivity.this, "Đã đổi hạn mức",
                                                 Toast.LENGTH_SHORT).show();
                                         render();
@@ -209,6 +228,7 @@ public class LinkedWalletsActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Thực hiện nạp / rút sau khi đã có PIN, xong thì mở màn kết quả với hình cặp ô "ví ⟷ Banking App". */
     private void move(Wallets.Wallet w, boolean topup, long amount, String pinToken) {
         Wallets.move(this, w.key, topup, amount, pinToken, res -> {
             ResultActivity.Spec s = new ResultActivity.Spec();

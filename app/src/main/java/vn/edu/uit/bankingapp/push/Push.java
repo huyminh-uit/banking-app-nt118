@@ -24,11 +24,19 @@ public final class Push {
 
     private Push() {}
 
+    /**
+     * Đã khai báo Firebase lúc build chưa. Bản build không có google-services.json thì các hằng FIREBASE_* trong
+     * BuildConfig để trống.
+     */
     public static boolean configured() {
         return !BuildConfig.FIREBASE_APP_ID.isEmpty();
     }
 
-    /** Khởi tạo Firebase bằng tay (không dùng plugin google-services). */
+    /**
+     * Khởi tạo Firebase bằng tay từ các hằng trong BuildConfig thay vì dùng plugin google-services. Lý do: dùng
+     * plugin thì thiếu file google-services.json là build lỗi luôn, mà file đó không đưa lên git nên máy bạn khác
+     * trong nhóm sẽ không build được.
+     */
     private static boolean init(Context c) {
         if (!configured()) return false;
         try {
@@ -48,7 +56,10 @@ public final class Push {
         }
     }
 
-    /** Sau khi đăng nhập: lấy FCM token của máy rồi gửi cho backend. */
+    /**
+     * MainActivity gọi sau khi đăng nhập: lấy FCM token (địa chỉ của máy này trên Firebase) rồi gửi cho server.
+     * Server lưu token theo phiên đăng nhập, khi có biến động số dư sẽ nhờ Firebase đẩy thông báo tới đúng máy.
+     */
     public static void register(Context c) {
         if (!TokenStore.hasSession() || !init(c)) return;
         try {
@@ -58,7 +69,10 @@ public final class Push {
         }
     }
 
-    /** Token mới (PushService gọi) hoặc vừa lấy được. */
+    /**
+     * Gửi FCM token lên POST /me/devices. Firebase thỉnh thoảng đổi token (cài lại app, xoá dữ liệu), lúc đó
+     * PushService.onNewToken gọi lại hàm này.
+     */
     static void send(String token) {
         if (token == null || !TokenStore.hasSession()) return;
         Api.call(Api.get().registerDevice(new Dto.DeviceReq(token)), ok -> { }, e -> Log.w(TAG, e.message));

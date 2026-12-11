@@ -13,6 +13,7 @@ const { wrap } = require('../middleware/error');
 
 const router = express.Router();
 
+/** 1 dòng trong danh sách khách hàng, SĐT và email đã che. */
 function row(u) {
     return {
         id: u.id, fullName: u.full_name, phone: maskPhone(u.phone), email: maskEmail(u.email), accountNo: u.account_no, balance: u.balance,
@@ -20,6 +21,8 @@ function row(u) {
     };
 }
 
+// GET /admin/customers?q=&status=&ekyc=&page= — tra cứu khách hàng theo tên, SĐT, số tài khoản, email hoặc số CCCD.
+// Tìm thì tìm trên dữ liệu thật nhưng kết quả trả về vẫn là dữ liệu đã che
 router.get('/customers', can('customers.view'), wrap(async (req, res) => {
     const { limit, offset } = page(req);
     const params = [];
@@ -44,6 +47,7 @@ router.get('/customers', can('customers.view'), wrap(async (req, res) => {
     res.json({ items: r.rows.map(row), total });
 }));
 
+/** Lấy khách hàng kèm tài khoản thanh toán, không có thì 404. */
 async function load(id) {
     const u = (await db.query('SELECT u.*, a.account_no, a.balance, a.id AS account_id FROM users u JOIN accounts a ON a.user_id = u.id WHERE u.id = $1', [id])).rows[0];
     if (!u) throw notFound('Không tìm thấy khách hàng');
@@ -93,6 +97,8 @@ router.post('/customers/:id/reveal', can('customers.reveal'), wrap(async (req, r
     res.json({ phone: u.phone, email: u.email, idNumber: u.id_number, address: u.address });
 }));
 
+// POST /admin/customers/:id/notes — thêm ghi chú nội bộ về khách (khách không thấy). Ghi chú không sửa, không xoá
+// được
 router.post('/customers/:id/notes', can('customers.note'), wrap(async (req, res) => {
     const body = v.str(req.body.body).slice(0, 1000);
     if (!body) throw bad('EMPTY_NOTE', 'Nhập nội dung ghi chú');
@@ -113,6 +119,8 @@ async function lockCustomer(req, id, reason) {
     await log(req, 'LOCK_CUSTOMER', 'user:' + id, reason, { before: { status: before.status }, after: { status: 'locked' } });
 }
 
+// POST /admin/customers/:id/lock — khoá tài khoản khách, bắt buộc có lý do. Khoá thì 1 người làm được ngay vì là thao
+// tác bảo vệ; MỞ khoá thì phải lập yêu cầu và có người duyệt (route bên dưới)
 router.post('/customers/:id/lock', can('customers.lock'), wrap(async (req, res) => {
     const reason = v.str(req.body.reason).slice(0, 200);
     if (!reason) throw bad('REASON_REQUIRED', 'Nhập lý do khoá tài khoản');

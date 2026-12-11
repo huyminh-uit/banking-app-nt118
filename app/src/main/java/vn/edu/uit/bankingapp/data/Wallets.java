@@ -26,6 +26,7 @@ public final class Wallets {
         public final String key, name, letters;
         public final int color;
 
+        /** letters là chữ hiện trên ô màu thay cho logo. */
         Wallet(String key, String name, String letters, int color) {
             this.key = key;
             this.name = name;
@@ -52,6 +53,10 @@ public final class Wallets {
         public final long amount, balanceAfter;
         public final boolean in;
 
+        /**
+         * Chuyển 1 dòng trong sổ giao dịch của server thành dạng dễ hiển thị. Tiền vào tài khoản = rút từ ví về;
+         * tiền ra = nạp vào ví. Mã ví nằm ở trường counterpartyBank.
+         */
         Tx(Transaction t) {
             walletKey = t.counterpartyBank == null ? "" : t.counterpartyBank;
             in = t.isIn();
@@ -78,6 +83,7 @@ public final class Wallets {
 
     private Wallets() {}
 
+    /** Tìm ví theo key, key lạ thì trả ví đầu tiên để không bị null. */
     public static Wallet get(String key) {
         for (Wallet w : ALL) if (w.key.equals(key)) return w;
         return ALL[0];
@@ -97,6 +103,7 @@ public final class Wallets {
         });
     }
 
+    /** Ví này đã liên kết chưa. */
     public static boolean isLinked(Context c, String key) {
         return LINKS.containsKey(key);
     }
@@ -113,6 +120,7 @@ public final class Wallets {
         }
     }
 
+    /** Hạn mức ngày của ví. Chưa liên kết thì trả mức mặc định 5 triệu để hiện sẵn ở màn liên kết. */
     public static long limit(Context c, String key) {
         Dto.WalletLink l = LINKS.get(key);
         return l == null ? LIMITS[1] : l.dailyLimit;
@@ -124,6 +132,7 @@ public final class Wallets {
         return l != null && l.enabled;
     }
 
+    /** Các ví đã liên kết, theo thứ tự trong ALL. */
     public static List<Wallet> linked(Context c) {
         List<Wallet> list = new ArrayList<>();
         for (Wallet w : ALL) if (LINKS.containsKey(w.key)) list.add(w);
@@ -135,18 +144,23 @@ public final class Wallets {
         return new ArrayList<>(HISTORY);
     }
 
-    /** Tổng tiền đã nạp vào ví trong một ngày (dd/MM/yyyy) — tính vào hạn mức ví. */
+    /**
+     * Tổng tiền đã nạp vào ví trong một ngày (dd/MM/yyyy), tự cộng từ lịch sử đang giữ trên máy. Chỉ dùng để hiện
+     * ở màn lịch sử; muốn biết hôm nay còn hạn mức bao nhiêu thì dùng usedToday (số server tính).
+     */
     public static long usedOn(String walletKey, String day) {
         long sum = 0;
         for (Tx t : HISTORY) if (!t.in && t.walletKey.equals(walletKey) && t.day.equals(day)) sum += t.amount;
         return sum;
     }
 
+    /** Số tiền đã nạp vào ví hôm nay do server tính. Đây là con số server dùng khi chặn vượt hạn mức. */
     public static long usedToday(String walletKey) {
         Dto.WalletLink l = LINKS.get(walletKey);
         return l == null ? 0 : l.usedToday;
     }
 
+    /** Lỗi chung: hiện Toast và báo false cho màn gọi. */
     private static void fail(Activity a, ApiError e, Result r) {
         Toast.makeText(a, e.message, Toast.LENGTH_LONG).show();
         r.done(false);
@@ -162,15 +176,21 @@ public final class Wallets {
         }, e -> fail(a, e, r));
     }
 
-    public static void setLimit(Activity a, String key, long value, Result r) {
+    /**
+     * Đổi hạn mức ngày của ví (PATCH /wallets/{ví}, gửi dailyLimit kèm pinToken). Server không nhận đổi hạn mức nếu
+     * thiếu pinToken, nên nơi gọi phải cho nhập PIN (PinSheet) trước rồi truyền token vào đây.
+     */
+    public static void setLimit(Activity a, String key, long value, String pinToken, Result r) {
         Dto.WalletUpdateReq body = new Dto.WalletUpdateReq();
         body.dailyLimit = value;
+        body.pinToken = pinToken;
         Api.call(a, Api.get().updateWallet(key, body), res -> {
             LINKS.put(key, res.link);
             r.done(true);
         }, e -> fail(a, e, r));
     }
 
+    /** Tạm khoá / mở lại việc trừ tiền qua ví, không cần huỷ liên kết. */
     public static void setEnabled(Activity a, String key, boolean value, Result r) {
         Dto.WalletUpdateReq body = new Dto.WalletUpdateReq();
         body.enabled = value;
@@ -180,6 +200,7 @@ public final class Wallets {
         }, e -> fail(a, e, r));
     }
 
+    /** Huỷ liên kết ví. */
     public static void unlink(Activity a, String key, Result r) {
         Api.call(a, Api.get().unlinkWallet(key), res -> {
             LINKS.remove(key);
@@ -187,7 +208,10 @@ public final class Wallets {
         }, e -> fail(a, e, r));
     }
 
-    /** Nạp tiền vào ví (topup = true) hoặc rút tiền từ ví về tài khoản. */
+    /**
+     * Nạp tiền vào ví (topup = true) hoặc rút tiền từ ví về tài khoản. Cần pinToken. Xong thì cập nhật luôn 3 thứ
+     * trên máy cho khớp server mà không phải tải lại: số dư, lịch sử qua ví, số đã dùng hôm nay.
+     */
     public static void move(Activity a, String key, boolean topup, long amount, String pinToken, Api.Ok<Dto.TxResult> ok, Api.Fail fail) {
         Dto.AmountPinReq body = new Dto.AmountPinReq(amount, pinToken);
         Api.call(a, topup ? Api.get().walletTopup(key, body) : Api.get().walletWithdraw(key, body), res -> {
@@ -199,6 +223,7 @@ public final class Wallets {
         }, fail);
     }
 
+    /** Xoá dữ liệu khi đăng xuất. */
     public static void clear() {
         LINKS.clear();
         HISTORY.clear();

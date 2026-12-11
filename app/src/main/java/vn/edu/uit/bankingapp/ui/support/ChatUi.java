@@ -31,6 +31,10 @@ public class ChatUi {
     private final String botLetter;   // "L" = nhân viên Lan, null = trợ lý AI
     private final SimpleDateFormat time = new SimpleDateFormat("HH:mm", Ui.VI);
 
+    /**
+     * list là nơi thêm bong bóng, scroll để cuộn xuống cuối sau mỗi tin. botLetter là chữ trên ô tròn của bên trả
+     * lời, null thì vẽ biểu tượng trợ lý AI.
+     */
     public ChatUi(Activity a, LinearLayout list, NestedScrollView scroll, String botLetter) {
         this.a = a;
         this.list = list;
@@ -53,10 +57,15 @@ public class ChatUi {
         scrollEnd();
     }
 
+    /** Tin của mình: bong bóng hồng bên phải. */
     public void user(String text) {
         addBubble(text(text, true), true);
     }
 
+    /**
+     * Tin của nhân viên / trợ lý: bong bóng trắng bên trái. Trả lại TextView để màn gọi sửa nội dung sau (trợ lý
+     * AI thay dòng "đang trả lời" bằng câu trả lời).
+     */
     public TextView bot(String text) {
         TextView tv = text(text, false);
         addBubble(tv, false);
@@ -70,6 +79,7 @@ public class ChatUi {
         return addBubble(tv, false);
     }
 
+    /** Gỡ 1 dòng khỏi khung chat (ví dụ dòng "đang gõ"). */
     public void remove(View row) {
         list.removeView(row);
     }
@@ -159,12 +169,18 @@ public class ChatUi {
         scrollEnd();
     }
 
+    /**
+     * Cuộn xuống tin mới nhất. Dùng post để chạy sau khi dòng mới đã được đo kích thước, gọi thẳng thì cuộn thiếu.
+     */
     public void scrollEnd() {
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
 
     // ------------------------------------------------------------
 
+    /**
+     * Tạo bong bóng chữ. Góc phía người nói bo nhỏ (4dp) còn 3 góc kia bo tròn 18dp, tạo cái "đuôi" của bong bóng.
+     */
     private TextView text(String s, boolean fromUser) {
         TextView tv = new TextView(a);
         tv.setText(s);
@@ -209,6 +225,7 @@ public class ChatUi {
         return row;
     }
 
+    /** Ô tròn đầu dòng của bên trả lời: biểu tượng lấp lánh cho trợ lý AI, hoặc chữ cái cho nhân viên. */
     private View avatar() {
         if (botLetter == null) {
             ImageView iv = new ImageView(a);
@@ -238,6 +255,7 @@ public class ChatUi {
         return g;
     }
 
+    /** LayoutParams co theo nội dung. */
     private LinearLayout.LayoutParams wrap() {
         return new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);

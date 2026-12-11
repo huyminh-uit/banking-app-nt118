@@ -8,6 +8,10 @@ const db = require('../db');
 const LOCK_KEY = 770126;   // khoá tư vấn của PostgreSQL: mỗi lúc chỉ 1 dòng được nối vào chuỗi
 const GENESIS = '0'.repeat(64);
 
+/**
+ * Đưa 1 giá trị (kể cả object lồng nhau) về 1 chuỗi duy nhất, khoá của object được sắp theo thứ tự chữ cái. Cần vì
+ * JSON lưu trong PostgreSQL rồi đọc ra có thể đổi thứ tự khoá, mà đổi thứ tự là mã băm ra khác dù nội dung y nguyên.
+ */
 function canonical(v) {
     if (v === null || v === undefined) return '';
     if (typeof v !== 'object') return String(v);
@@ -15,6 +19,10 @@ function canonical(v) {
     return '{' + Object.keys(v).sort().map((k) => k + ':' + canonical(v[k])).join(',') + '}';
 }
 
+/**
+ * Mã băm của 1 dòng nhật ký = SHA-256 của (mã băm dòng trước + mọi trường của dòng này). Đây là mắt xích nối các dòng
+ * thành chuỗi: sửa 1 chữ ở dòng nào thì mã băm dòng đó đổi, kéo theo mọi dòng sau nó đều không khớp nữa.
+ */
 function hashRow(prev, r) {
     const parts = [prev, r.staff_id, r.staff_name, r.role, r.action, r.target, r.detail, canonical(r.before), canonical(r.after), r.ip,
         new Date(r.created_at).toISOString()];
@@ -38,6 +46,9 @@ async function sealLegacy(c) {
  * Ghi 1 dòng nhật ký.
  * who: { staff, ip } (thường là req) — staff có thể null với sự kiện hệ thống / đăng nhập sai.
  * extra: { before, after } là giá trị trước và sau khi thay đổi.
+ * Việc "đọc mã băm dòng cuối → tính mã băm mới → chèn" phải diễn ra lần lượt từng dòng một. Nếu 2 request cùng ghi
+ * một lúc, cả 2 sẽ cùng nối vào 1 dòng trước và chuỗi bị rẽ nhánh. pg_advisory_xact_lock là 1 cái khoá theo số tự
+ * chọn của PostgreSQL: transaction thứ hai phải đợi transaction thứ nhất xong mới được vào.
  */
 async function write(who, action, target, detail, extra = {}) {
     const s = who.staff || {};
@@ -75,6 +86,7 @@ async function verify() {
     return { ok: true, total: rows.length, lastHash: rows.length ? prev : null };
 }
 
+/** Dòng nhật ký trả cho web, mã băm chỉ hiện 12 ký tự đầu cho gọn. */
 function toJson(a) {
     return {
         id: a.id, staffName: a.staff_name, role: a.role, action: a.action, target: a.target, detail: a.detail,

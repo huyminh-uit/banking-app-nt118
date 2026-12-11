@@ -35,7 +35,11 @@ import vn.edu.uit.bankingapp.utils.Format;
 import vn.edu.uit.bankingapp.utils.QrCodes;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 26: mã QR nhận tiền của tôi (tạo bằng thư viện ZXing). */
+/**
+ * Màn 26: mã QR nhận tiền của tôi. Mã tạo ngay trên máy theo chuẩn VietQR (QrCodes.payload) rồi vẽ thành ảnh bằng
+ * thư viện ZXing, không cần gọi server.
+ * Có thể gắn thêm số tiền và lời nhắn vào mã, người quét sẽ được điền sẵn 2 thông tin đó.
+ */
 public class MyQrActivity extends AppCompatActivity {
 
 
@@ -47,6 +51,9 @@ public class MyQrActivity extends AppCompatActivity {
     private TextView tvRequest;
     private Chip chipAmount, chipNote;
 
+    /**
+     * Hiện tên + số tài khoản và gắn các nút. 2 chip số tiền / lời nhắn: bấm vào để nhập, bấm dấu x để bỏ.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -100,6 +107,7 @@ public class MyQrActivity extends AppCompatActivity {
         tvRequest.setVisibility(request.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
+    /** Hộp thoại nhập số tiền muốn nhận. Để trống = bỏ số tiền khỏi mã. */
     private void askAmount() {
         EditText input = dialogInput(InputType.TYPE_CLASS_NUMBER, 12);
         input.setHint("Ví dụ: 45000");
@@ -116,6 +124,7 @@ public class MyQrActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Hộp thoại nhập lời nhắn, tối đa 50 ký tự (giới hạn của trường nội dung trong VietQR). */
     private void askNote() {
         EditText input = dialogInput(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 50);
         input.setHint("Ví dụ: tra sua");
@@ -131,6 +140,7 @@ public class MyQrActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Ô nhập 1 dòng dùng cho 2 hộp thoại trên. */
     private EditText dialogInput(int type, int maxLength) {
         EditText input = new EditText(this);
         input.setInputType(type);
@@ -139,6 +149,7 @@ public class MyQrActivity extends AppCompatActivity {
         return input;
     }
 
+    /** Bọc ô nhập trong khung có lề 24dp, không thì nó dính sát mép hộp thoại. */
     private View wrap(View v) {
         FrameLayout box = new FrameLayout(this);
         int pad = Ui.dp(this, 24);
@@ -147,12 +158,14 @@ public class MyQrActivity extends AppCompatActivity {
         return box;
     }
 
+    /** Chép số tài khoản (dạng liền, không dấu cách) vào bộ nhớ tạm. */
     private void copyAccount() {
         ClipboardManager cb = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cb.setPrimaryClip(ClipData.newPlainText("Số tài khoản", AccountStore.accountNo()));
         Toast.makeText(this, "Đã sao chép số tài khoản", Toast.LENGTH_SHORT).show();
     }
 
+    /** Chia sẻ thông tin nhận tiền dạng chữ qua Zalo, Messenger... */
     private void share() {
         String text = "Chuyển tiền cho " + AccountStore.ownerName()
                 + "\nSố tài khoản: " + AccountStore.accountDisplay() + " · Banking App"
@@ -162,7 +175,11 @@ public class MyQrActivity extends AppCompatActivity {
         startActivity(Intent.createChooser(send, "Chia sẻ thông tin nhận tiền"));
     }
 
-    /** Lưu ảnh QR (có viền trắng) vào thư viện ảnh: Pictures/BankingApp. */
+    /**
+     * Lưu ảnh QR vào thư viện ảnh, thư mục Pictures/BankingApp. Vẽ thêm viền trắng 60px quanh mã vì mã QR sát mép
+     * ảnh thì nhiều app quét không ra.
+     * Ghi qua MediaStore nên không cần xin quyền bộ nhớ, nhưng cách này chỉ có từ Android 10.
+     */
     private void saveImage() {
         if (qr == null) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {

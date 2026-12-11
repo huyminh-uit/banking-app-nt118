@@ -1,4 +1,4 @@
-/** Vận hành hằng ngày: tra cứu giao dịch, hỗ trợ khách qua chat, đề nghị gửi thông báo hàng loạt. */
+/** Vận hành hằng ngày: tra cứu giao dịch, hỗ trợ khách qua chat, đề nghị gửi thông báo hàng loạt, giám sát Trợ lý AI. */
 const express = require('express');
 const db = require('../db');
 const v = require('../utils/validate');
@@ -6,6 +6,8 @@ const ledger = require('../services/ledger');
 const push = require('../services/push');
 const uploads = require('../services/uploads');
 const chat = require('../routes/chat');
+const assistant = require('../routes/assistant');
+const llm = require('../services/llm');
 const approvals = require('./approvals');
 const { can } = require('./rbac');
 const { page, intParam, maskPhone, sendCsv, log } = require('./util');
@@ -16,6 +18,11 @@ const router = express.Router();
 
 // ===================== Giao dịch =====================
 
+/**
+ * Ghép điều kiện lọc giao dịch từ query (từ khoá, loại, chiều, khoảng ngày, số tiền tối thiểu, khách hàng). Trả về
+ * phần FROM ... WHERE và mảng tham số, dùng chung cho cả xem danh sách lẫn xuất CSV để 2 nơi luôn ra cùng tập kết
+ * quả.
+ */
 function txFilter(req) {
     const params = [];
     const where = [];
@@ -39,6 +46,8 @@ function txFilter(req) {
     return { params, base: `FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN users u ON u.id = a.user_id ${w}` };
 }
 
+// GET /admin/transactions — tra cứu giao dịch toàn hệ thống, kèm tổng tiền vào / ra của TOÀN BỘ kết quả lọc (không
+// chỉ trang đang xem)
 router.get('/transactions', can('tx.view'), wrap(async (req, res) => {
     const { limit, offset } = page(req, 30);
     const { params, base } = txFilter(req);
@@ -63,6 +72,7 @@ router.get('/transactions/export', can('tx.view'), wrap(async (req, res) => {
 
 // ===================== Chat hỗ trợ =====================
 
+// GET /admin/chats?status= — các cuộc trò chuyện, mới nhắn xếp trước, kèm tin cuối và số tin chưa đọc
 router.get('/chats', can('chat.handle'), wrap(async (req, res) => {
     const status = req.query.status === 'closed' ? 'closed' : 'open';
     const r = await db.query(`SELECT t.*, u.full_name, u.phone,
@@ -73,6 +83,8 @@ router.get('/chats', can('chat.handle'), wrap(async (req, res) => {
         unread: t.unread_staff, lastMessageAt: t.last_message_at, lastBody: t.last_body, lastSender: t.last_sender })) });
 }));
 
+// GET /admin/chats/images/:id — ảnh khách gửi trong chat. Khai báo trước route /chats/:userId/... để "images" không
+// bị hiểu là 1 userId
 router.get('/chats/images/:id', can('chat.handle'), wrap(async (req, res) => {
     const r = await db.query('SELECT image_path FROM chat_messages WHERE id = $1', [intParam(req.params.id)]);
     if (!r.rows.length || !r.rows[0].image_path) throw notFound('Không tìm thấy ảnh');
@@ -80,6 +92,7 @@ router.get('/chats/images/:id', can('chat.handle'), wrap(async (req, res) => {
     res.sendFile(uploads.resolve(r.rows[0].image_path));
 }));
 
+// GET /admin/chats/:userId/messages?after= — tin nhắn của 1 khách (web hỏi định kỳ), mở ra là coi như đã đọc
 router.get('/chats/:userId/messages', can('chat.handle'), wrap(async (req, res) => {
     const userId = intParam(req.params.userId);
     const r = await db.query('SELECT * FROM chat_messages WHERE user_id = $1 AND id > $2 ORDER BY id LIMIT 300', [userId, intParam(req.query.after)]);
@@ -87,6 +100,8 @@ router.get('/chats/:userId/messages', can('chat.handle'), wrap(async (req, res) 
     res.json({ items: r.rows.map(chat.msgJson) });
 }));
 
+// POST /admin/chats/:userId/messages — nhân viên trả lời. Khách chỉ thấy TÊN GỌI của nhân viên (từ cuối trong họ
+// tên). Gửi luôn thông báo đẩy loại chat mà không chờ kết quả, đẩy lỗi cũng không làm hỏng việc gửi tin
 router.post('/chats/:userId/messages', can('chat.handle'), wrap(async (req, res) => {
     const userId = intParam(req.params.userId);
     const body = v.str(req.body.body);
@@ -103,6 +118,7 @@ router.post('/chats/:userId/messages', can('chat.handle'), wrap(async (req, res)
     res.status(201).json(chat.msgJson(m));
 }));
 
+// POST /admin/chats/:userId/close — kết thúc cuộc trò chuyện (khách nhắn lại thì tự mở lại)
 router.post('/chats/:userId/close', can('chat.handle'), wrap(async (req, res) => {
     const userId = intParam(req.params.userId);
     await db.query(`INSERT INTO chat_messages (user_id, sender, body) VALUES ($1, 'system', 'Cuộc trò chuyện đã kết thúc. Cảm ơn bạn đã liên hệ Banking App!')`, [userId]);
@@ -113,6 +129,8 @@ router.post('/chats/:userId/close', can('chat.handle'), wrap(async (req, res) =>
 
 // ===================== Thông báo hàng loạt (phải được duyệt nội dung trước khi gửi) =====================
 
+// POST /admin/notifications/broadcast — ĐỀ NGHỊ gửi thông báo cho toàn bộ khách hàng. Chưa gửi gì cả: chỉ tạo yêu cầu
+// chờ kiểm soát viên duyệt, duyệt xong hệ thống mới chèn thông báo cho từng khách
 router.post('/notifications/broadcast', can('broadcast.request'), wrap(async (req, res) => {
     const title = v.str(req.body.title).slice(0, 100);
     const body = v.str(req.body.body).slice(0, 300);
@@ -124,6 +142,76 @@ router.post('/notifications/broadcast', can('broadcast.request'), wrap(async (re
         payload: { title, body, type }, note: v.str(req.body.note).slice(0, 300) || null
     });
     res.status(201).json({ approvalCode: a.code, recipients: n });
+}));
+
+// ===================== Giám sát Trợ lý AI =====================
+// Người giám sát không đọc từng dòng hỏi đáp của mọi khách. Trang chỉ đưa số liệu tổng và danh sách KHÁCH cần xem lại
+// (không kèm nội dung); muốn đọc hội thoại của ai thì mở riêng người đó, và lần mở ấy bị ghi nhật ký kiểm toán.
+
+// GET /assistant — 4 số liệu 7 ngày + danh sách khách đã hỏi trợ lý, gộp theo khách.
+// ?filter=bad (mặc định: khách có câu bị chê) | rules (có câu trả lời bằng bộ quy tắc) | all
+// ?days=7 | 30 | 90   ?q=tên (gõ một phần) hoặc số điện thoại (phải đủ số)   ?page=
+// Danh sách chỉ có số đếm và thời gian, KHÔNG có câu hỏi / câu trả lời, số điện thoại đã che.
+router.get('/assistant', can('assistant.view'), wrap(async (req, res) => {
+    const { limit, offset } = page(req, 30);
+    const filter = ['bad', 'rules', 'all'].includes(req.query.filter) ? req.query.filter : 'bad';
+    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 7;
+    const stats = (await db.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE source <> 'rules')::int AS by_llm,
+        COUNT(*) FILTER (WHERE helpful)::int AS helpful, COUNT(*) FILTER (WHERE helpful = false)::int AS unhelpful,
+        COUNT(DISTINCT user_id)::int AS customers, COALESCE(ROUND(AVG(ms)), 0)::int AS avg_ms
+        FROM assistant_logs WHERE created_at > now() - interval '7 days'`)).rows[0];
+
+    const params = [days];
+    let who = '';
+    const q = v.str(req.query.q).slice(0, 60);
+    if (q) {
+        // Tên thì tìm gần đúng, số điện thoại phải gõ đủ: không cho dò số bằng cách gõ vài số đầu
+        params.push(`%${q}%`, q);
+        who = 'AND (u.full_name ILIKE $2 OR u.phone = $3)';
+    }
+    const having = filter === 'bad' ? 'HAVING COUNT(*) FILTER (WHERE l.helpful = false) > 0'
+        : filter === 'rules' ? `HAVING COUNT(*) FILTER (WHERE l.source = 'rules') > 0` : '';
+    const grouped = `FROM assistant_logs l JOIN users u ON u.id = l.user_id
+        WHERE l.created_at > now() - make_interval(days => $1) ${who}
+        GROUP BY l.user_id, u.full_name, u.phone ${having}`;
+    const total = (await db.query(`SELECT COUNT(*)::int AS n FROM (SELECT 1 ${grouped}) t`, params)).rows[0].n;
+    // Khách bị chê nhiều lên đầu, cùng số thì ai hỏi gần đây hơn đứng trước
+    const r = await db.query(`SELECT l.user_id, u.full_name, u.phone, COUNT(*)::int AS questions,
+        COUNT(*) FILTER (WHERE l.helpful = false)::int AS unhelpful, COUNT(*) FILTER (WHERE l.source = 'rules')::int AS by_rules,
+        MAX(l.created_at) AS last_at ${grouped}
+        ORDER BY unhelpful DESC, last_at DESC LIMIT ${limit} OFFSET ${offset}`, params);
+    res.json({
+        provider: llm.provider(), model: process.env.OPENROUTER_API_KEY ? (process.env.OPENROUTER_MODEL || 'openrouter/free') : (process.env.GEMINI_MODEL || null),
+        retentionDays: assistant.RETENTION_DAYS, filter, days,
+        stats: { total: stats.total, byLlm: stats.by_llm, helpful: stats.helpful, unhelpful: stats.unhelpful, customers: stats.customers, avgMs: stats.avg_ms },
+        items: r.rows.map((c) => ({ userId: c.user_id, fullName: c.full_name, phone: maskPhone(c.phone), questions: c.questions,
+            unhelpful: c.unhelpful, byRules: c.by_rules, lastAt: c.last_at })),
+        total
+    });
+}));
+
+// GET /assistant/customers/:id — hội thoại của 1 khách với trợ lý, 50 lượt mỗi lần, mới nhất trước (?before=<id> để
+// lấy các lượt cũ hơn). Mỗi lần gọi ghi 1 dòng VIEW_ASSISTANT_CHAT: ai xem, xem của khách nào, bao nhiêu lượt.
+// Số thẻ, PIN, OTP khách lỡ gõ đã bị che từ lúc lưu (redact trong routes/assistant.js) nên ở đây không lộ ra.
+router.get('/assistant/customers/:id', can('assistant.view'), wrap(async (req, res) => {
+    const id = intParam(req.params.id);
+    const u = (await db.query('SELECT id, full_name, phone FROM users WHERE id = $1', [id])).rows[0];
+    if (!u) throw notFound('Không tìm thấy khách hàng');
+    const before = intParam(req.query.before);
+    const r = await db.query(`SELECT * FROM assistant_logs WHERE user_id = $1 ${before ? 'AND id < $2' : ''} ORDER BY id DESC LIMIT 51`,
+        before ? [id, before] : [id]);
+    const rows = r.rows.slice(0, 50);
+    const sum = (await db.query(`SELECT COUNT(*)::int AS questions, COUNT(*) FILTER (WHERE helpful = false)::int AS unhelpful,
+        COUNT(*) FILTER (WHERE source = 'rules')::int AS by_rules FROM assistant_logs WHERE user_id = $1`, [id])).rows[0];
+    await log(req, 'VIEW_ASSISTANT_CHAT', 'user:' + id, `Xem ${rows.length} lượt hỏi đáp của ${u.full_name} với Trợ lý AI`);
+    res.json({
+        customer: { id: u.id, fullName: u.full_name, phone: maskPhone(u.phone) },
+        retentionDays: assistant.RETENTION_DAYS,
+        summary: { questions: sum.questions, unhelpful: sum.unhelpful, byRules: sum.by_rules },
+        items: rows.map((l) => ({ id: l.id, question: l.question, answer: l.answer, source: l.source, actions: l.actions, ms: l.ms,
+            helpful: l.helpful, createdAt: l.created_at })),
+        hasMore: r.rows.length > 50
+    });
 }));
 
 module.exports = { router };

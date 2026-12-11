@@ -29,11 +29,20 @@ import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.model.Transaction;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 
+/**
+ * Màn Bảo mật & cài đặt: các công tắc đăng nhập vân tay / khuôn mặt, xác thực khuôn mặt cho giao dịch lớn, thông
+ * báo số dư, ẩn số dư; và 2 lối vào Đổi mật khẩu, Thiết bị đã đăng nhập.
+ * Các công tắc ở đây là cài đặt RIÊNG CỦA MÁY NÀY, lưu trong AppSettings (SharedPreferences), không gửi lên
+ * server. Riêng danh sách thiết bị đăng nhập thì lấy từ server.
+ */
 public class SecuritySettingsActivity extends AppCompatActivity {
 
     // true khi code tự gạt lại công tắc, để không chạy lại xử lý
     private boolean reverting = false;
 
+    /**
+     * Dựng 3 nhóm: bảo mật, tuỳ chỉnh, khác. Mỗi công tắc gắn với 1 khoá trong AppSettings và 1 giá trị mặc định.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -81,6 +90,7 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
     }
 
+    /** 1 dòng công tắc. key là tên cài đặt trong AppSettings, def là giá trị khi người dùng chưa từng đổi. */
     private void addSwitch(LinearLayout parent, int icon, int color, int soft,
                            String title, String sub, String key, boolean def) {
         View row = getLayoutInflater().inflate(R.layout.item_setting_switch, parent, false);
@@ -100,6 +110,12 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         parent.addView(row);
     }
 
+    /**
+     * Người dùng gạt công tắc. Có 2 trường hợp đặc biệt, cả 2 đều gạt công tắc về lại "bật" trước rồi mới xử lý:
+     * - Xác thực khuôn mặt cho giao dịch trên 10 triệu: không cho tắt.
+     * - Thông báo số dư: hỏi lại, đồng ý mới tắt thật.
+     * Còn lại thì lưu luôn.
+     */
     private void onToggle(MaterialSwitch sw, String key, String title, boolean on) {
         if (reverting) return;
 
@@ -135,12 +151,14 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         toast((on ? "Đã bật: " : "Đã tắt: ") + title);
     }
 
+    /** Đổi vị trí công tắc mà không kích hoạt onToggle. */
     private void setSilently(MaterialSwitch sw, boolean checked) {
         reverting = true;
         sw.setChecked(checked);
         reverting = false;
     }
 
+    /** 1 dòng bấm để mở màn / hộp thoại khác. */
     private void addLink(LinearLayout parent, int icon, int color, String title, Runnable onClick) {
         View row = getLayoutInflater().inflate(R.layout.item_menu_row, parent, false);
         bindIcon(row, icon, color, R.color.primary_soft);
@@ -149,6 +167,7 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         parent.addView(row);
     }
 
+    /** Gắn biểu tượng và màu cho ô tròn đầu dòng. */
     private void bindIcon(View row, int icon, int color, int soft) {
         row.findViewById(R.id.iconBox).setBackgroundTintList(ColorStateList.valueOf(color(soft)));
         ImageView iv = row.findViewById(R.id.ivIcon);
@@ -180,6 +199,10 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         }, Api.toast(this));
     }
 
+    /**
+     * Đăng xuất từ xa 1 thiết bị: server thu hồi phiên đó, máy kia lần gọi API tiếp theo sẽ bị đẩy về màn Đăng
+     * nhập.
+     */
     private void confirmRevoke(Dto.SessionInfo d) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Đăng xuất thiết bị này?")
@@ -190,6 +213,7 @@ public class SecuritySettingsActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Giờ ISO của server → "HH:mm dd/MM/yyyy" theo giờ Việt Nam. */
     private static String time(String iso) {
         try {
             return Instant.parse(iso).atZone(Transaction.VN).format(DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy"));
@@ -198,10 +222,12 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         }
     }
 
+    /** Viết tắt cho ContextCompat.getColor. */
     private int color(int res) {
         return ContextCompat.getColor(this, res);
     }
 
+    /** Toast ngắn. */
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }

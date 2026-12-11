@@ -18,11 +18,15 @@ import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.data.model.Transaction;
 
 /**
- * Thông tin tài khoản đang đăng nhập, lấy từ API rồi giữ lại để các màn dùng chung.
- * Lưu bản sao vào máy để mở lại app (khi chưa tải xong) vẫn có tên, số tài khoản để hiện.
+ * Thông tin của tài khoản đang đăng nhập (tên, SĐT, số tài khoản, số dư, trạng thái eKYC, giao dịch gần đây) để
+ * các màn dùng chung, khỏi phải gọi API lại ở mỗi màn.
+ * Nguồn dữ liệu luôn là server: app chỉ giữ bản sao. Số dư ở đây được cập nhật bằng con số server trả về sau mỗi
+ * giao dịch (setBalance) hoặc khi tải lại /home (refresh); app không bao giờ tự cộng trừ số dư.
+ * Bản sao được lưu xuống máy để lần sau mở app có ngay tên và số tài khoản hiện lên trong lúc chờ mạng.
  */
 public final class AccountStore {
 
+    /** Gọi lại khi tải xong (dù thành công hay lỗi mạng), để màn hình vẽ lại. */
     public interface Listener {
         void changed();
     }
@@ -39,6 +43,7 @@ public final class AccountStore {
 
     private AccountStore() {}
 
+    /** BankingApp gọi lúc khởi động: đọc bản sao đã lưu trên máy lên bộ nhớ. */
     public static void init(Context c) {
         prefs = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         fullName = prefs.getString("name", "");
@@ -58,6 +63,7 @@ public final class AccountStore {
 
     // ---------------- Cập nhật từ API ----------------
 
+    /** Cập nhật sau khi đăng nhập / đăng ký (server trả kèm user và account). */
     public static void save(Dto.User u, Dto.AccountInfo a) {
         if (u != null) {
             fullName = u.fullName;
@@ -72,6 +78,10 @@ public final class AccountStore {
         persist();
     }
 
+    /**
+     * Cập nhật từ GET /home: ngoài thông tin tài khoản còn có số thông báo chưa đọc và mấy giao dịch gần nhất cho
+     * Trang chủ.
+     */
     public static void save(Dto.Home h) {
         save(h.user, h.account);
         unread = h.unreadNotifications;
@@ -79,6 +89,9 @@ public final class AccountStore {
         persist();
     }
 
+    /**
+     * Cập nhật từ GET /me (màn Thông tin cá nhân). Giữ lại cả profile vì có thêm ngày sinh, CCCD, địa chỉ.
+     */
     public static void save(Dto.Profile p) {
         profile = p;
         fullName = p.fullName;
@@ -92,6 +105,10 @@ public final class AccountStore {
         persist();
     }
 
+    /**
+     * Trạng thái eKYC vừa đổi (gửi hồ sơ xong, hoặc màn trạng thái vừa hỏi lại server): none / pending / verified
+     * / rejected.
+     */
     public static void setEkycStatus(String value) {
         if (value == null) return;
         ekycStatus = value;
@@ -104,6 +121,7 @@ public final class AccountStore {
         persist();
     }
 
+    /** Số thông báo chưa đọc (chấm đỏ ở chuông). Không lưu xuống máy. */
     public static void setUnread(int n) {
         unread = n;
     }
@@ -126,6 +144,7 @@ public final class AccountStore {
         }, e -> { });
     }
 
+    /** Như bản dành cho Fragment, dùng trong Activity. */
     public static void refresh(Activity a, @Nullable Listener done) {
         Api.call(a, Api.get().home(), h -> {
             save(h);
@@ -135,6 +154,10 @@ public final class AccountStore {
         });
     }
 
+    /**
+     * Đăng xuất / hết phiên: xoá sạch dữ liệu của tài khoản cũ cả trong bộ nhớ lẫn trên máy, kể cả thẻ, ví, khoản
+     * vay đang giữ tạm, để người đăng nhập sau không thấy dữ liệu của người trước.
+     */
     public static void clear() {
         fullName = phone = email = accountNo = "";
         ekycStatus = "none";
@@ -149,6 +172,7 @@ public final class AccountStore {
         if (prefs != null) prefs.edit().clear().apply();
     }
 
+    /** Ghi bản sao xuống SharedPreferences (apply = ghi nền, không chặn giao diện). */
     private static void persist() {
         if (prefs == null) return;
         prefs.edit()
@@ -160,6 +184,7 @@ public final class AccountStore {
 
     // ---------------- Đọc ----------------
 
+    /** Họ tên viết hoa như server lưu: "VƯƠNG HUY MINH". */
     public static String ownerName() {
         return fullName;
     }
@@ -179,10 +204,12 @@ public final class AccountStore {
         return sb.toString();
     }
 
+    /** Số dư gần nhất server báo về (đơn vị VND). */
     public static long balance() {
         return balance;
     }
 
+    /** SĐT liền: "0901234567". */
     public static String phone() {
         return phone;
     }
@@ -192,26 +219,32 @@ public final class AccountStore {
         return Profile.formatPhone(phone);
     }
 
+    /** Email nhận OTP. */
     public static String email() {
         return email;
     }
 
+    /** none | pending | verified | rejected. */
     public static String ekycStatus() {
         return ekycStatus;
     }
 
+    /** Đã xác thực CCCD chưa (cần cho vay, thẻ quốc tế, hạn mức cao). */
     public static boolean isVerified() {
         return "verified".equals(ekycStatus);
     }
 
+    /** Số thông báo chưa đọc. */
     public static int unread() {
         return unread;
     }
 
+    /** Các giao dịch gần nhất lấy từ /home. */
     public static List<Transaction> recent() {
         return recent;
     }
 
+    /** Hồ sơ đầy đủ, null nếu chưa mở màn Thông tin cá nhân lần nào trong phiên này. */
     @Nullable
     public static Dto.Profile profile() {
         return profile;

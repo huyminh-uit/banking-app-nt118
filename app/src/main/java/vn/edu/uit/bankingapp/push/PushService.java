@@ -23,17 +23,23 @@ import vn.edu.uit.bankingapp.ui.support.ChatActivity;
 import vn.edu.uit.bankingapp.utils.AppSettings;
 
 /**
- * Nhận thông báo đẩy từ Firebase.
- * App đã tắt / ở nền: Android tự hiện thông báo (kênh "Biến động số dư"), hàm dưới không chạy.
- * App đang mở: hàm dưới chạy — tự hiện thông báo chat, còn biến động số dư thì để BalanceWatcher cập nhật ngay.
+ * Nhận thông báo đẩy từ Firebase. Cần nhớ 1 điều dễ nhầm:
+ * - App đã tắt hoặc đang ẩn: Android TỰ hiện thông báo (vì server gửi kèm phần notification), onMessageReceived
+ * bên dưới không chạy.
+ * - App đang mở: Android không tự hiện gì, onMessageReceived chạy và mình phải tự quyết định.
+ * Khi app đang mở, biến động số dư do BalanceWatcher lo (cập nhật số dư trên màn hình và báo luôn), ở đây chỉ cần
+ * gọi checkNow để nó hỏi server ngay thay vì đợi tới lượt. Tin nhắn chat thì tự hiện thông báo, trừ khi đang ở
+ * đúng màn chat.
  */
 public class PushService extends FirebaseMessagingService {
 
+    /** Firebase cấp token mới cho máy: gửi lại cho server, không thì server vẫn đẩy vào token cũ. */
     @Override
     public void onNewToken(@NonNull String token) {
         Push.send(token);
     }
 
+    /** Chỉ chạy khi app đang mở (xem ghi chú đầu lớp). */
     @Override
     public void onMessageReceived(@NonNull RemoteMessage m) {
         Map<String, String> data = m.getData();
@@ -47,6 +53,11 @@ public class PushService extends FirebaseMessagingService {
         if (n != null) show(n.getTitle(), n.getBody(), "chat".equals(type));
     }
 
+    /**
+     * Tự dựng 1 thông báo. Bấm vào thì mở màn chat (tin nhắn hỗ trợ) hoặc màn chính. Tôn trọng công tắc "Nhận
+     * thông báo" trong Cài đặt của app và quyền thông báo của Android 13+.
+     * id lấy theo thời gian để các thông báo không đè lên nhau.
+     */
     private void show(String title, String body, boolean chat) {
         if (!AppSettings.get(this, AppSettings.KEY_NOTIFY, true)) return;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)

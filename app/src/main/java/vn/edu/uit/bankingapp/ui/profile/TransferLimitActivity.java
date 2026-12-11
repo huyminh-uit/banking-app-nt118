@@ -24,7 +24,14 @@ import vn.edu.uit.bankingapp.data.api.Api;
 import vn.edu.uit.bankingapp.data.api.Dto;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 43: xem và đổi hạn mức chuyển tiền mỗi ngày. */
+/**
+ * Màn 43: xem và đổi hạn mức chuyển tiền mỗi ngày.
+ * Hạn mức do server quản lý (GET / PUT /me/limits) và tính chung cho chuyển tiền, nạp ví, hoá đơn, nạp điện thoại.
+ * Có 2 con số cần phân biệt:
+ * - daily: mức người dùng tự đặt.
+ * - effectiveDaily: mức đang thực sự áp dụng. Tài khoản chưa eKYC bị giới hạn thấp hơn dù đặt daily cao.
+ * Đổi hạn mức phải nhập PIN.
+ */
 public class TransferLimitActivity extends AppCompatActivity {
 
     private static final long[] PRESETS = {50_000_000L, 100_000_000L, 300_000_000L, 500_000_000L};
@@ -35,6 +42,10 @@ public class TransferLimitActivity extends AppCompatActivity {
     private boolean formatting = false;
     private Dto.Limits limits;
 
+    /**
+     * Tạo các chip mức gợi ý và ô nhập tự thêm dấu chấm. Chưa tải được hạn mức từ server thì chưa cho bấm Lưu; tải
+     * lỗi thì đóng màn.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -94,6 +105,10 @@ public class TransferLimitActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Hiện đã dùng bao nhiêu hôm nay trên hạn mức đang áp dụng, và các dòng giải thích. Thanh tiến độ dùng thang
+     * 1000, đã dùng dù ít vẫn hiện 1 vạch nhỏ.
+     */
     private void render() {
         long daily = limits.effectiveDaily;
         long used = limits.usedToday;
@@ -108,6 +123,7 @@ public class TransferLimitActivity extends AppCompatActivity {
         Ui.addRow(getLayoutInflater(), rows, "Mỗi giao dịch",
                 Format.money(Math.min(limits.perTransaction, daily)) + " VND");
         Ui.addRow(getLayoutInflater(), rows, "Mỗi ngày", Format.money(daily) + " VND");
+        Ui.addRow(getLayoutInflater(), rows, "Tính vào hạn mức ngày", "Chuyển tiền, nạp ví, hoá đơn, nạp ĐT");
         Ui.addRow(getLayoutInflater(), rows, "Không cần quét khuôn mặt", "≤ " + Format.money(limits.faceThreshold) + " VND");
         if (!"verified".equals(limits.ekycStatus)) {
             Ui.addRow(getLayoutInflater(), rows, "Lưu ý", "Chưa xác thực CCCD: tối đa "
@@ -116,11 +132,13 @@ public class TransferLimitActivity extends AppCompatActivity {
         }
     }
 
+    /** Điền 1 mức vào ô nhập. */
     private void setInput(long value) {
         edtLimit.setText(Format.money(value));
         edtLimit.setSelection(edtLimit.length());
     }
 
+    /** Số đang nhập. Chặn chuỗi quá 12 chữ số để không tràn kiểu long. */
     private long input() {
         String d = Ui.digits(edtLimit.getText());
         if (d.isEmpty() || d.length() > 12) return 0;
@@ -138,6 +156,9 @@ public class TransferLimitActivity extends AppCompatActivity {
         else chips.check(match);
     }
 
+    /**
+     * Kiểm tra mức mới (trong khoảng server cho phép, tròn triệu, khác mức cũ) rồi hỏi PIN và gửi lên server.
+     */
     private void save() {
         long value = input();
         if (limits == null) return;

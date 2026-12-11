@@ -29,10 +29,12 @@ public class BankPickerSheet {
     private final String selectedCode;
     private final OnPicked callback;
 
+    /** Mở bảng. selectedCode là ngân hàng đang chọn để đánh dấu tích. */
     public static void show(Context context, String selectedCode, OnPicked callback) {
         new BankPickerSheet(context, selectedCode, callback).dialog.show();
     }
 
+    /** Dựng bảng trượt mở hết cỡ và gắn ô tìm kiếm. */
     private BankPickerSheet(Context context, String selectedCode, OnPicked callback) {
         this.context = context;
         this.selectedCode = selectedCode;
@@ -60,6 +62,7 @@ public class BankPickerSheet {
         render("");
     }
 
+    /** Chưa gõ gì thì hiện 2 nhóm: gần đây và tất cả. Có từ khoá thì hiện 1 danh sách kết quả phẳng. */
     private void render(String raw) {
         String q = Ui.norm(raw);
         bankList.removeAllViews();
@@ -80,10 +83,12 @@ public class BankPickerSheet {
         if (found == 0) addHeader("Không tìm thấy ngân hàng phù hợp");
     }
 
+    /** Tìm theo mã, tên viết tắt hoặc tên đầy đủ, không phân biệt dấu ("ngoai thuong" vẫn ra Vietcombank). */
     private boolean matches(Banks.Bank b, String q) {
         return Ui.norm(b.code + " " + b.shortName + " " + b.fullName).contains(q);
     }
 
+    /** Tiêu đề nhóm chữ nhỏ in đậm. */
     private void addHeader(String text) {
         TextView tv = new TextView(context);
         tv.setText(text);
@@ -95,6 +100,7 @@ public class BankPickerSheet {
         bankList.addView(tv);
     }
 
+    /** 1 dòng ngân hàng. Bấm vào thì báo về màn gọi và đóng bảng. */
     private void addRow(Banks.Bank b) {
         View row = LayoutInflater.from(context).inflate(R.layout.item_bank, bankList, false);
         bindTile(context, row.findViewById(R.id.tvTile), b);

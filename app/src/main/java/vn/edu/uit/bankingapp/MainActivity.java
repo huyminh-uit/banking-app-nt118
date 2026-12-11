@@ -33,6 +33,12 @@ import vn.edu.uit.bankingapp.ui.history.HistoryFragment;
 import vn.edu.uit.bankingapp.ui.profile.ProfileFragment;
 import vn.edu.uit.bankingapp.ui.stats.StatsFragment;
 
+/**
+ * Màn chính sau khi đăng nhập: thanh 4 tab bên dưới (Trang chủ, Lịch sử, Thống kê, Cá nhân) và nút QR ở giữa. Mỗi
+ * tab là 1 Fragment thay vào fragment_container.
+ * Màn này sống suốt lúc đang đăng nhập nên các việc "chạy nền" cũng gắn ở đây: đếm 5 phút hết phiên, đăng ký nhận
+ * thông báo đẩy, theo dõi mất mạng.
+ */
 public class MainActivity extends AppCompatActivity {
 
     private BottomNavigationView nav;
@@ -55,6 +61,10 @@ public class MainActivity extends AppCompatActivity {
     private final ActivityResultLauncher<String> notifyPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> { });
 
+    /**
+     * Kiểm tra đăng nhập trước khi dựng giao diện. App mở lên luôn vào màn này trước (launcher), chưa có phiên thì
+     * chuyển sang Đăng nhập và đóng lại ngay.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -72,6 +82,8 @@ public class MainActivity extends AppCompatActivity {
 
         nav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
+            // Ô QR ở giữa thanh tab chỉ để giữ chỗ cho nút tròn, bấm vào thì mở quét QR chứ không đổi tab
+            // (return false)
             if (id == R.id.nav_qr) {
                 openQr();
                 return false;
@@ -82,6 +94,7 @@ public class MainActivity extends AppCompatActivity {
 
         fabQr.setOnClickListener(v -> openQr());
 
+        // Chỉ chọn tab Trang chủ ở lần mở đầu. Xoay màn hình thì hệ thống tự khôi phục tab đang xem
         if (savedInstanceState == null) {
             nav.setSelectedItemId(R.id.nav_home);
         }
@@ -102,6 +115,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** Gỡ theo dõi mạng và các lệnh đang hẹn giờ, không thì callback vẫn giữ màn đã đóng trong bộ nhớ. */
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
@@ -122,6 +136,7 @@ public class MainActivity extends AppCompatActivity {
         nav.setSelectedItemId(tabId);
     }
 
+    /** Tab nào thì Fragment đó. Mỗi lần bấm tab tạo Fragment mới nên dữ liệu luôn được tải lại. */
     private Fragment fragmentFor(int id) {
         if (id == R.id.nav_history) return new HistoryFragment();
         if (id == R.id.nav_stats) return new StatsFragment();
@@ -129,6 +144,7 @@ public class MainActivity extends AppCompatActivity {
         return new HomeFragment();
     }
 
+    /** Thay Fragment đang hiện bằng Fragment của tab vừa chọn. */
     private void showFragment(Fragment fragment) {
         getSupportFragmentManager()
                 .beginTransaction()
@@ -136,6 +152,7 @@ public class MainActivity extends AppCompatActivity {
                 .commit();
     }
 
+    /** Mở màn quét QR chuyển tiền. */
     private void openQr() {
         startActivity(new Intent(this, ScanQrActivity.class));
     }

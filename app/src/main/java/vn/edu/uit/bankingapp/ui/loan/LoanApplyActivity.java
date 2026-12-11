@@ -28,7 +28,12 @@ import vn.edu.uit.bankingapp.utils.Options;
 import vn.edu.uit.bankingapp.utils.Steps;
 import vn.edu.uit.bankingapp.utils.Ui;
 
-/** Màn 73 (vay tiêu dùng), 79 (vay kinh doanh): mục đích, số tiền, kỳ hạn, cách trả / tài sản đảm bảo. */
+/**
+ * Màn 73 (vay tiêu dùng), 79 (vay kinh doanh): bước 1 đăng ký vay. Chọn mục đích, số tiền, kỳ hạn; vay tiêu dùng
+ * chọn thêm cách trả (dư nợ giảm dần / trả đều), vay kinh doanh chọn tài sản đảm bảo.
+ * Màn này tạo ra đối tượng LoanRequest. Nó được chuyền qua các màn sau (thu nhập hoặc thông tin kinh doanh → xác
+ * nhận), mỗi màn điền thêm phần của mình, tới màn xác nhận mới gửi lên server.
+ */
 public class LoanApplyActivity extends AppCompatActivity {
 
     static final String EXTRA_REQUEST = "request";
@@ -52,6 +57,10 @@ public class LoanApplyActivity extends AppCompatActivity {
                 }
             });
 
+    /**
+     * Dùng chung 1 layout cho 2 loại vay. Khối lựa chọn bên dưới (Options) đổi nội dung theo loại: cách trả hoặc
+     * tài sản đảm bảo. Số tiền và kỳ hạn lấy sẵn từ màn tính thử.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -120,6 +129,10 @@ public class LoanApplyActivity extends AppCompatActivity {
         options.setSub(1, "Mỗi tháng " + Format.money(equal) + " VND");
     }
 
+    /**
+     * Kiểm tra hạn mức rồi tạo LoanRequest. Hai quy tắc riêng của vay kinh doanh: vay tín chấp (không tài sản đảm
+     * bảo) tối đa 300 triệu, và thế chấp bằng sổ tiết kiệm thì lãi suất được giảm 1,5%/năm.
+     */
     private void next() {
         long amount = MoneyInput.value(edtAmount);
         if (amount < product.min || amount > product.max) {

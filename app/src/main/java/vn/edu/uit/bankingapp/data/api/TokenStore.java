@@ -22,25 +22,39 @@ public final class TokenStore {
 
     private TokenStore() {}
 
+    /**
+     * ApiClient.init() gọi lúc app khởi động. Đọc sẵn access token lên RAM để interceptor khỏi đọc file ở mỗi
+     * request.
+     */
     static void init(Context c) {
         prefs = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         access = prefs.getString(KEY_ACCESS, null);
     }
 
+    /** Access token đang dùng (sống 15 phút). null = chưa đăng nhập hoặc vừa đăng xuất. */
     @Nullable
     public static synchronized String access() {
         return access;
     }
 
+    /**
+     * Refresh token (sống 30 ngày), chỉ dùng để xin access token mới hoặc đăng nhập nhanh bằng vân tay / khuôn
+     * mặt.
+     */
     @Nullable
     public static synchronized String refresh() {
         return prefs.getString(KEY_REFRESH, null);
     }
 
+    /** Máy này còn phiên đăng nhập cũ không. Màn Đăng nhập dựa vào đây để hiện nút vân tay / khuôn mặt. */
     public static boolean hasSession() {
         return refresh() != null;
     }
 
+    /**
+     * Lưu cặp token sau khi đăng nhập hoặc sau mỗi lần đổi token. Luôn lưu cả hai vì server cấp refresh token mới
+     * mỗi lần.
+     */
     public static synchronized void save(String accessToken, String refreshToken) {
         access = accessToken;
         prefs.edit().putString(KEY_ACCESS, accessToken).putString(KEY_REFRESH, refreshToken).apply();
@@ -51,11 +65,13 @@ public final class TokenStore {
         prefs.edit().putString(KEY_PHONE, phone).putString(KEY_NAME, fullName).apply();
     }
 
+    /** SĐT của người đăng nhập gần nhất, để màn Đăng nhập điền sẵn. */
     @Nullable
     public static String lastPhone() {
         return prefs.getString(KEY_PHONE, null);
     }
 
+    /** Tên của người đăng nhập gần nhất (cho câu "Xin chào, ..."). */
     @Nullable
     public static String lastName() {
         return prefs.getString(KEY_NAME, null);
