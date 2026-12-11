@@ -891,12 +891,16 @@ async function main() {
         assert(r.status === 403, 'Giao dịch viên không mở được hội thoại của khách với trợ lý');
         // Khách bấm "Gặp nhân viên" trong khung chat với trợ lý → nhân viên phải thấy yêu cầu trên web nội bộ
         const waiting0 = (await call('GET', '/admin/dashboard', null, T.cskh)).body.todo.chats;
+        // Lượt cuối cùng là chính câu xin gặp nhân viên: dòng yêu cầu phải lùi về câu hỏi trước đó
+        await pool.query(`INSERT INTO assistant_logs (user_id, question, answer, source, actions) VALUES ($1, 'Cho mình gặp nhân viên', 'x', 'rules', 'staff,hotline')`, [minhId]);
         r = await call('POST', '/chat/handoff', null, minh.accessToken);
         assert(r.status === 201 && r.body.ok, 'Khách yêu cầu gặp nhân viên từ Trợ lý AI', r.body);
         r = await call('GET', '/admin/chats', null, T.cskh);
         const handed = r.body.items.find((t) => String(t.userId) === String(minhId));
         assert(handed && handed.unread >= 1 && handed.lastSender === 'system' && handed.lastBody.includes('chuyển từ Trợ lý AI')
-            && handed.lastBody.includes('Dư nợ thẻ tín dụng'), 'Web nội bộ thấy yêu cầu kèm câu khách vừa hỏi trợ lý', handed);
+            && handed.lastBody.includes('Dư nợ thẻ tín dụng') && !handed.lastBody.includes('Cho mình gặp'),
+            'Web nội bộ thấy yêu cầu kèm câu khách hỏi trợ lý trước đó (không phải câu xin gặp nhân viên)', handed);
+        await pool.query(`DELETE FROM assistant_logs WHERE question = 'Cho mình gặp nhân viên'`);
         r = await call('GET', '/admin/dashboard', null, T.cskh);
         assert(r.body.todo.chats === waiting0 + 1, 'Số khách đang chờ trên menu nhân viên tăng lên', r.body.todo);
         r = await call('POST', '/chat/handoff', null, minh.accessToken);
