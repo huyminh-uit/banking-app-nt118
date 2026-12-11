@@ -74,8 +74,12 @@ app.use('/api/v1/savings', require('./routes/savings').router);
 app.use('/api/v1/insights', require('./routes/insights').router);
 
 // Web admin (React, đã build sẵn vào admin-web/dist): /admin
-const adminDist = path.join(__dirname, '../../admin-web/dist');
-if (fs.existsSync(adminDist)) {
+// Bình thường admin-web nằm cạnh thư mục backend (đúng như trên GitHub). Bản nộp đồ án thì tách 2 thư mục
+// Source_Code/Back-end/backend và Source_Code/Front-end/admin-web, nên tìm thêm ở vị trí đó để chạy được ngay mà
+// không phải chép thư mục
+const adminDist = ['../../admin-web/dist', '../../../Front-end/admin-web/dist']
+    .map((p) => path.join(__dirname, p)).find((p) => fs.existsSync(path.join(p, 'index.html')));
+if (adminDist) {
     app.use('/admin', express.static(adminDist, { index: false, maxAge: '1h' }));
     // Web nội bộ là ứng dụng 1 trang: mọi đường dẫn /admin/... không trùng file tĩnh đều trả index.html, phần còn lại
     // do React tự điều hướng

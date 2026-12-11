@@ -1153,8 +1153,9 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"verifyToken\": \"{{verifyToken}}\",\n  \"currentPassword\": \"{{password}}\",\n  \"newPassword\": \"MatKhauMoi2026\"\n}"
-            }
+              "raw": "{\n  \"verifyToken\": \"{{verifyToken}}\",\n  \"faceToken\": \"{{faceToken}}\",\n  \"currentPassword\": \"{{password}}\",\n  \"newPassword\": \"MatKhauMoi2026\"\n}"
+            },
+            "description": "Cần verifyToken của OTP (purpose change_password). Tài khoản đã xác thực CCCD còn phải có faceToken lấy từ \"Xác thực khuôn mặt → faceToken\"; thiếu thì server trả 403 FACE_REQUIRED. Tài khoản chưa eKYC không cần faceToken."
           },
           "event": [
             {
@@ -3595,7 +3596,7 @@
           ]
         },
         {
-          "name": "Đổi hạn mức / tạm khoá ví",
+          "name": "[Cần PIN] Đổi hạn mức ví",
           "request": {
             "method": "PATCH",
             "header": [
@@ -3616,8 +3617,48 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"dailyLimit\": 3000000,\n  \"enabled\": true\n}"
+              "raw": "{\n  \"dailyLimit\": 10000000,\n  \"pinToken\": \"{{pinToken}}\"\n}"
+            },
+            "description": "Đổi hạn mức ngày của ví (2 / 5 / 10 / 20 triệu). Phải chạy \"Xác thực PIN → pinToken\" ngay trước đó; thiếu pinToken server trả 403 PIN_REQUIRED."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('Status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
             }
+          ]
+        },
+        {
+          "name": "Tạm khoá / mở lại ví (không cần PIN)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/wallets/momo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "wallets",
+                "momo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": false\n}"
+            },
+            "description": "Tạm khoá việc trừ tiền qua ví. Gửi enabled: true để mở lại."
           },
           "event": [
             {
@@ -4092,6 +4133,30 @@
               }
             }
           ]
+        },
+        {
+          "name": "Yêu cầu gặp nhân viên (chuyển từ Trợ lý AI)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chat/handoff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chat",
+                "handoff"
+              ]
+            },
+            "description": "App gọi khi khách bấm \"Gặp nhân viên\" trong màn Trợ lý AI. Server ghi 1 dòng yêu cầu vào hội thoại (kèm câu khách vừa hỏi trợ lý) và web nội bộ hiện số chờ ở mục Hỗ trợ trực tuyến."
+          },
+          "event": []
         }
       ]
     },
@@ -4599,18 +4664,30 @@
           ]
         },
         {
-          "name": "Giám sát Trợ lý AI",
+          "name": "Giám sát Trợ lý AI: số liệu + danh sách khách",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/admin/assistant",
+              "raw": "{{baseUrl}}/admin/assistant?filter=all&days=7",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "admin",
                 "assistant"
+              ],
+              "query": [
+                {
+                  "key": "filter",
+                  "value": "all",
+                  "description": "bad | rules | all"
+                },
+                {
+                  "key": "days",
+                  "value": "7",
+                  "description": "7 | 30 | 90"
+                }
               ]
             },
             "auth": {
@@ -4622,7 +4699,8 @@
                   "type": "string"
                 }
               ]
-            }
+            },
+            "description": "4 số liệu 7 ngày và danh sách khách đã hỏi trợ lý (chỉ có số đếm, không có nội dung hỏi đáp)."
           },
           "event": [
             {
@@ -4636,6 +4714,37 @@
               }
             }
           ]
+        },
+        {
+          "name": "Giám sát Trợ lý AI: hội thoại của 1 khách (có ghi nhật ký)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/assistant/customers/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "assistant",
+                "customers",
+                "1"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Hội thoại của khách có id 1 với trợ lý. Mỗi lần gọi ghi 1 dòng VIEW_ASSISTANT_CHAT vào nhật ký kiểm toán."
+          },
+          "event": []
         },
         {
           "name": "Nhật ký kiểm toán",

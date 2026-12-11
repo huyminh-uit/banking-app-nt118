@@ -42,6 +42,8 @@ backend/
 
 ## Chạy trên máy mình (để code / test)
 
+> Hướng dẫn từng bước cho người chạy lại lần đầu (kèm app Android và Postman): xem `HUONG_DAN_CHAY_LAI.md` ở thư mục gốc.
+
 1. Cài NodeJS 20 và PostgreSQL. Tạo database:
    ```sql
    CREATE USER bankapp WITH PASSWORD 'bankapp';
@@ -56,6 +58,7 @@ backend/
    npm run dev
    ```
 3. Kiểm tra: mở `http://localhost:3000/api/v1/health`.
+   Muốn có web nội bộ ở `http://localhost:3000/admin` thì build trước khi chạy server: `cd ../admin-web && npm install && npm run build`.
 4. Chạy test tự động: `npm run test:api` (cần CSDL vừa seed, chưa cấu hình SMTP để đọc OTP từ log).
 5. App Android chạy trên máy ảo: sửa `API_BASE_URL=http://10.0.2.2:3000/api/v1/` trong `gradle.properties` rồi Sync Gradle.
 

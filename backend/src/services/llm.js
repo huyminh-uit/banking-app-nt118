@@ -1,6 +1,7 @@
 /**
  * Gọi mô hình ngôn ngữ cho Trợ lý AI. Có OPENROUTER_API_KEY thì dùng OpenRouter (đổi model bằng OPENROUTER_MODEL),
  * không thì dùng GEMINI_API_KEY; thiếu cả hai hoặc gọi lỗi thì trả null để nơi gọi tự trả lời theo quy tắc.
+ * OPENROUTER_MODEL nhận 1 model, hoặc nhiều model cách nhau bằng dấu phẩy theo thứ tự ưu tiên (xem openrouter()).
  * Khoá API chỉ nằm trong .env trên máy chủ, app không bao giờ gọi thẳng nhà cung cấp.
  */
 const TIMEOUT_MS = 20000;
@@ -35,11 +36,23 @@ async function post(url, headers, body) {
     }
 }
 
-/** messages: [{ role: 'user' | 'assistant', content }] */
+/** Danh sách model lấy từ OPENROUTER_MODEL, bỏ khoảng trắng và phần tử rỗng. Không đặt thì dùng openrouter/free. */
+function models() {
+    const list = String(process.env.OPENROUTER_MODEL || '').split(',').map((s) => s.trim()).filter(Boolean);
+    return list.length ? list : ['openrouter/free'];
+}
+
+/**
+ * messages: [{ role: 'user' | 'assistant', content }]
+ * Model miễn phí hay bị nhà cung cấp chặn tạm (HTTP 429 "rate-limited upstream") dù mình chưa hết lượt, nên cho phép
+ * khai nhiều model: gửi cả danh sách trong trường models, OpenRouter thử lần lượt từ trên xuống và model đầu tiên
+ * trả lời được sẽ trả lời. Chỉ có 1 model thì gửi trường model như bình thường.
+ */
 async function openrouter(system, messages) {
     const base = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
+    const list = models();
     const j = await post(`${base}/chat/completions`, { Authorization: 'Bearer ' + process.env.OPENROUTER_API_KEY, 'X-Title': 'Banking App NT118' }, {
-        model: process.env.OPENROUTER_MODEL || 'openrouter/free',
+        ...(list.length > 1 ? { models: list } : { model: list[0] }),
         messages: [{ role: 'system', content: system }, ...messages],
         temperature: 0.3, max_tokens: 700
     });

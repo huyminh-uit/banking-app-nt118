@@ -138,7 +138,10 @@ function ruleAnswer(q, c) {
     }
     if (s.includes('an uong') || s.includes('tra sua') || s.includes('cafe') || s.includes('meo')) {
         const food = c.cur.categories.find((x) => x.category === 'Ăn uống');
-        if (!food) return 'Tháng này chưa có khoản chi ăn uống nào được ghi nhận.';
+        if (!food) {
+            return 'Tháng này chưa ghi nhận khoản chi ăn uống nào. Nếu muốn kiểm soát khoản này, bạn có thể đặt một mức chi cố định '
+                + 'mỗi tuần và tự nấu vài bữa thay vì đặt đồ ăn.';
+        }
         return `Tháng này ăn uống hết ${money(food.total)} VND qua ${food.count} giao dịch. Giảm 1/4 số lần mua đồ uống `
             + `và tự nấu vài bữa trưa mỗi tuần có thể bớt khoảng ${money(Math.round(food.total * 0.25 / 1000) * 1000)} VND.`;
     }
@@ -155,7 +158,13 @@ function ruleAnswer(q, c) {
         + (top ? `. Chi nhiều nhất: ${top}.` : '.') + ' Bạn có thể hỏi: "Tháng sau nên chi bao nhiêu?"';
 }
 
-/** Hỏi mô hình ngôn ngữ (OpenRouter hoặc Gemini, xem services/llm.js) dựa trên số liệu chi tiêu của khách. */
+/**
+ * Hỏi mô hình ngôn ngữ (OpenRouter hoặc Gemini, xem services/llm.js) dựa trên số liệu chi tiêu của khách.
+ * Lời nhắc phải nói rõ là ĐƯỢC đưa gợi ý: bản đầu chỉ ghi "chỉ dựa trên số liệu, không bịa" nên mô hình từ chối luôn
+ * mấy câu app gợi ý sẵn ("Tháng sau nên chi bao nhiêu?" → "tôi không thể đưa ra lời khuyên"). Con số ngân sách gợi ý
+ * do server tính sẵn (giống ruleAnswer: thấp hơn trung bình 3 tháng 10%, làm tròn 100.000) rồi đưa cho mô hình, để
+ * mô hình khỏi tự tính và tính sai.
+ */
 async function aiAnswer(q, c) {
     const data = {
         thang: `${c.cur.month}/${c.cur.year}`, so_du: c.balance, tong_chi_thang_nay: c.cur.spent,
@@ -163,9 +172,17 @@ async function aiAnswer(q, c) {
         tong_chi_thang_truoc: c.prev.spent, trung_binh_3_thang: c.avg, dang_gui_tiet_kiem: c.savings,
         lai_suat_tiet_kiem: '1 tháng 3%, 3 tháng 4,5%, 6 tháng 5,2%, 12 tháng 5,8%/năm'
     };
-    const system = 'Bạn là trợ lý phân tích chi tiêu của ứng dụng Banking App. Trả lời ngắn gọn (tối đa 4 câu), bằng tiếng Việt, không dùng markdown, '
-        + 'chỉ dựa trên số liệu JSON sau (đơn vị VND), không bịa số liệu khác và không khuyên đầu tư.\n'
-        + `Số liệu: ${JSON.stringify(data)}`;
+    if (c.avg > 0) data.ngan_sach_goi_y_thang_sau = Math.round(c.avg * 0.9 / 100000) * 100000;
+    const system = [
+        'Bạn là trợ lý phân tích chi tiêu của ứng dụng Banking App. Xưng "mình", gọi khách là "bạn".',
+        'Trả lời bằng tiếng Việt, tối đa 4 câu, không dùng markdown.',
+        'Luôn trả lời thẳng vào câu hỏi bằng một gợi ý cụ thể. Không từ chối và không nói những câu như "tôi không thể đưa ra lời khuyên".',
+        '- Hỏi tháng sau nên chi bao nhiêu: nêu con số ở trường ngan_sach_goi_y_thang_sau và giải thích ngắn là nó thấp hơn mức chi trung bình 3 tháng khoảng 10%. Nếu không có trường này thì nói chưa đủ dữ liệu 3 tháng và gợi ý giữ mức chi không vượt tổng thu tháng này.',
+        '- Hỏi mẹo giảm chi một khoản: nếu khoản đó có trong chi_theo_danh_muc thì dựa vào số tiền và số giao dịch của nó. Nếu tháng này chưa có giao dịch thuộc khoản đó thì nói điều đó trong 1 câu, rồi vẫn đưa 2 mẹo thực tế, ngắn gọn.',
+        '- Hỏi về tiết kiệm: được gợi ý gửi tiết kiệm theo lãi suất trong số liệu.',
+        'Mọi con số về tài khoản của khách chỉ lấy từ số liệu JSON bên dưới (đơn vị VND), không bịa thêm giao dịch hay khoản chi. Không khuyên đầu tư chứng khoán, tiền số hay sản phẩm ngoài ngân hàng.',
+        `Số liệu: ${JSON.stringify(data)}`
+    ].join('\n');
     const r = await llm.chat(system, [{ role: 'user', content: q }]);
     return r ? { text: r.text.replace(/\*\*|__|^#+\s*/gm, '').trim(), source: r.source } : null;
 }
