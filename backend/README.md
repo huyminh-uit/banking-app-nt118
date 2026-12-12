@@ -70,7 +70,7 @@ backend/
 - Authentication: SSH public key, user `azureuser`.
 - Inbound ports: mở **22, 80, 443**.
 - Tạo xong vào VM → Overview → **DNS name** → đặt tên, vd `bankingapp-nt118` → được tên miền
-  `bankingapp-nt118.southeastasia.cloudapp.azure.com` (chữ `southeastasia` tuỳ vùng đã chọn).
+  `bankingapp-nt118.japanwest.cloudapp.azure.com` (chữ `japanwest` là vùng nhóm chọn khi tạo VM).
 
 ### 2. Chuẩn bị Gmail gửi OTP
 
@@ -79,10 +79,10 @@ Dùng 1 tài khoản Gmail của nhóm: bật **Xác minh 2 bước** → vào h
 ### 3. Cài đặt (chạy 1 lần)
 
 ```bash
-ssh azureuser@bankingapp-nt118.southeastasia.cloudapp.azure.com
+ssh azureuser@bankingapp-nt118.japanwest.cloudapp.azure.com
 curl -fsSL -o setup-server.sh https://raw.githubusercontent.com/<repo>/main/backend/scripts/setup-server.sh
 # (repo private thì copy file lên bằng: scp backend/scripts/setup-server.sh azureuser@<ten-mien>:~)
-sudo bash setup-server.sh bankingapp-nt118.southeastasia.cloudapp.azure.com <email-cua-nhom> git@github.com:huyminh-uit/banking-app-nt118.git
+sudo bash setup-server.sh bankingapp-nt118.japanwest.cloudapp.azure.com <email-cua-nhom> git@github.com:huyminh-uit/banking-app-nt118.git
 ```
 
 Script sẽ:
