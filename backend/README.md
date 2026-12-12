@@ -189,6 +189,7 @@ Hạn mức ngày tính chung cho chuyển tiền, nạp ví, hoá đơn và n�
 | GET | `/cards/:id/credit` 🔒 | Thẻ tín dụng: dư nợ, sao kê, giao dịch thẻ |
 | POST | `/cards/:id/repay` 🔒 | Trả nợ thẻ tín dụng từ tài khoản thanh toán (cần `pinToken`) |
 | POST | `/documents` 🔒 | Tải giấy tờ hồ sơ (multipart `file` + `kind`), trả về `id` để gửi kèm hồ sơ; `DELETE /documents/:id` |
+| GET | `/loans/products` 🔒 | Danh mục sản phẩm vay đang mở (tên, lãi suất, kỳ hạn, hạn mức) do ngân hàng quản lý trên web nội bộ |
 | GET/POST | `/loans` 🔒 | Khoản vay / nộp hồ sơ (ký bằng OTP, bắt buộc `documentIds`); `/loans/:code/pay`, `settle`, `cancel`, `PATCH /loans/:code` |
 | GET/POST | `/wallets` 🔒 | Ví liên kết; `/wallets/:wallet/topup`, `withdraw`, `PATCH`, `DELETE` |
 | GET/POST | `/me/ekyc` 🔒 | Trạng thái / gửi hồ sơ eKYC (3 ảnh) |
@@ -199,7 +200,7 @@ Hạn mức ngày tính chung cho chuyển tiền, nạp ví, hoá đơn và n�
 |---|---|---|
 | GET/POST | `/chat/messages` 🔒 | Chat với nhân viên; `POST /chat/images` gửi ảnh |
 | GET/POST | `/cases` 🔒 | Tra soát giao dịch; `GET /cases/:code`, `POST /cases/:code/reply` |
-| GET | `/promotions` 🔒 | Ưu đãi đang áp dụng (đã được duyệt trên web nội bộ) |
+| GET | `/promotions` 🔒 | Ưu đãi đang áp dụng (đã được duyệt trên web nội bộ); chương trình có hoàn tiền thì khi trả hoá đơn / nạp điện thoại máy chủ tự cộng tiền hoàn vào tài khoản |
 | POST | `/assistant/chat` 🔒 | Trợ lý AI: máy chủ gom số liệu của khách rồi hỏi LLM; `POST /assistant/feedback` đánh giá câu trả lời |
 
 ### Việc máy chủ tự chạy mỗi giờ (`src/server.js`)
@@ -217,6 +218,7 @@ chỉ trả lời và gợi ý màn hình; số thẻ / PIN / OTP khách lỡ g�
 Đăng nhập nhân viên 2 bước (mật khẩu + mã Authenticator), phân quyền theo 7 chức danh, duyệt 2 lớp. Ngoài các phần đã có
 (khách hàng, eKYC, tín dụng, thẻ, tra soát, giám sát giao dịch, báo cáo, nhật ký, tham số) còn có: giấy tờ hồ sơ
 (`GET /admin/documents/:id`), dư nợ thẻ tín dụng (`GET /admin/cards/:id/credit`), chương trình ưu đãi (`/admin/promotions`),
+danh mục sản phẩm vay (`/admin/loan-products`, thay đổi phải được giám đốc chi nhánh duyệt),
 giám sát Trợ lý AI (`GET /admin/assistant`).
 
 Lỗi luôn trả về dạng:
