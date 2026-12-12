@@ -23,16 +23,13 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <TextView
+            <ImageView
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:background="@drawable/bg_logo_white"
-                android:fontFamily="@font/be_vietnam_pro"
-                android:gravity="center"
-                android:text="B"
-                android:textColor="@color/primary"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+                android:contentDescription="Logo Banking App"
+                android:padding="5dp"
+                android:src="@drawable/ic_logo_cat" />
 
             <TextView
                 android:layout_width="wrap_content"

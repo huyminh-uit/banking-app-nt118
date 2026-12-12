@@ -60,7 +60,12 @@ function Detail({ id }) {
                                 : 'Không (chương trình chỉ để thông báo)'],
                             a.type === 'promotion' && p.reward && ['Ngân sách chương trình', <b>{vnd(p.reward.budget)}</b>],
                             a.type === 'promotion' && ['Gửi thông báo cho khách', p.notify ? 'Có' : 'Không'],
-                            p.key && ['Tham số', <span className="mono">{p.key}</span>], p.key && ['Giá trị', <>{String(p.old)} → <b>{String(p.value)}</b></>],
+                            a.type === 'param_change' && ['Tham số', <span className="mono">{p.key}</span>],
+                            a.type === 'param_change' && ['Giá trị', <>{String(p.old)} → <b>{String(p.value)}</b></>],
+                            a.type === 'loan_product' && p.rate && ['Lãi suất', <>{p.old && p.old.rate !== p.rate && <>{String(p.old.rate).replace('.', ',')}% → </>}<b>{String(p.rate).replace('.', ',')}%/năm</b></>],
+                            a.type === 'loan_product' && p.terms && ['Kỳ hạn cho chọn', p.terms.join(', ') + ' tháng'],
+                            a.type === 'loan_product' && p.min && ['Số tiền vay', `${money(p.min)} – ${money(p.max)} ₫`],
+                            a.type === 'loan_product' && p.kind && ['Loại hồ sơ', p.kind === 'business' ? 'Hộ kinh doanh' : 'Cá nhân'],
                             ['Nhận xét của người lập', a.makerNote]
                         ]} />
                     </div>

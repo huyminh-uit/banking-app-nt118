@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
@@ -14,7 +15,7 @@ import vn.edu.uit.bankingapp.data.model.LoanRequest;
 
 /**
  * Khoản vay (màn 71–82). Gồm 3 phần:
- * - 2 sản phẩm vay (tiêu dùng, kinh doanh) với lãi suất, kỳ hạn, hạn mức.
+ * - Danh mục sản phẩm vay (lãi suất, kỳ hạn, hạn mức) lấy từ server.
  * - Công thức tính lịch trả nợ để người dùng xem trước lúc kéo thanh số tiền / chọn kỳ hạn.
  * - Hồ sơ và khoản vay thật lấy từ server (API /loans).
  * Lịch trả nợ tính ở đây CHỈ để xem trước. Lịch chính thức do server tính lúc giải ngân
@@ -27,17 +28,18 @@ public final class Loans {
 
     /** Sản phẩm vay. */
     public static class Product {
-        public final int type;
-        public final String name;       // "Vay tiêu dùng"
+        public final String key;        // mã sản phẩm trên server: consumer, business, sp3...
+        public final int type;          // loại hồ sơ: CONSUMER (khai thu nhập) hoặc BUSINESS (hộ kinh doanh)
+        public final String name;       // tên ngắn hiện trên thanh tiêu đề
         public final String longName;   // "Vay tiêu dùng tín chấp"
         public final double rate;       // %/năm
         public final int[] terms;       // tháng
         public final long min, max, defaultAmount;
         public final int defaultTerm;   // vị trí trong terms
 
-        /** Chỉ dùng để khai báo 2 sản phẩm trong PRODUCTS. */
-        Product(int type, String name, String longName, double rate, int[] terms,
+        Product(String key, int type, String name, String longName, double rate, int[] terms,
                 long min, long max, long defaultAmount, int defaultTerm) {
+            this.key = key;
             this.type = type;
             this.name = name;
             this.longName = longName;
@@ -55,12 +57,41 @@ public final class Loans {
         }
     }
 
-    public static final Product[] PRODUCTS = {
-            new Product(CONSUMER, "Vay tiêu dùng", "Vay tiêu dùng tín chấp", 12, new int[]{6, 12, 24, 36},
+    /**
+     * Danh mục sản phẩm vay. 2 dòng dưới chỉ là bản dự phòng để màn hình không trống khi chưa có mạng; bản chính thức
+     * do loadProducts() lấy từ server (ngân hàng thêm / sửa / ngừng sản phẩm trên web nội bộ, app không cần cập nhật).
+     */
+    private static List<Product> products = new ArrayList<>(Arrays.asList(
+            new Product("consumer", CONSUMER, "Vay tiêu dùng", "Vay tiêu dùng tín chấp", 12, new int[]{6, 12, 24, 36},
                     10_000_000L, 300_000_000L, 50_000_000L, 1),
-            new Product(BUSINESS, "Vay kinh doanh", "Vay vốn kinh doanh", 10.5, new int[]{12, 24, 36, 60},
-                    10_000_000L, 1_000_000_000L, 200_000_000L, 1)
-    };
+            new Product("business", BUSINESS, "Vay kinh doanh", "Vay vốn kinh doanh", 10.5, new int[]{12, 24, 36, 60},
+                    10_000_000L, 1_000_000_000L, 200_000_000L, 1)));
+
+    /** Danh mục đang có (bản mới nhất đã tải, hoặc bản dự phòng). */
+    public static List<Product> products() {
+        return products;
+    }
+
+    /**
+     * Tải danh mục sản phẩm vay từ server rồi gọi done. Lỗi mạng thì giữ danh mục đang có và vẫn gọi done.
+     * Số tiền gợi ý sẵn ở ô nhập = khoảng 1/5 hạn mức, làm tròn triệu; kỳ hạn gợi ý là kỳ thứ 2 nếu có.
+     */
+    public static void loadProducts(Activity a, Runnable done) {
+        Api.call(a, Api.get().loanProducts(), r -> {
+            List<Product> list = new ArrayList<>();
+            if (r != null && r.products != null) {
+                for (Dto.LoanProduct p : r.products) {
+                    if (p.terms == null || p.terms.length == 0) continue;
+                    boolean biz = "business".equals(p.kind);
+                    long suggest = Math.max(p.min, Math.min(p.max, Math.round(p.max / 5.0 / 1_000_000) * 1_000_000L));
+                    list.add(new Product(p.key, biz ? BUSINESS : CONSUMER, p.name, p.name, p.rate, p.terms,
+                            p.min, p.max, suggest, p.terms.length > 1 ? 1 : 0));
+                }
+            }
+            if (!list.isEmpty()) products = list;
+            done.run();
+        }, e -> done.run());
+    }
 
     /** Vay kinh doanh không tài sản đảm bảo tối đa 300 triệu. */
     public static final long UNSECURED_MAX = 300_000_000L;
@@ -69,9 +100,16 @@ public final class Loans {
     /** Ngày trả nợ hằng tháng. */
     public static final int PAY_DAY = 15;
 
-    /** Lấy sản phẩm theo loại (CONSUMER / BUSINESS). */
+    /** Sản phẩm đầu tiên thuộc loại hồ sơ này (CONSUMER / BUSINESS); dùng cho các lối tắt "Tiêu dùng", "Kinh doanh". */
     public static Product product(int type) {
-        return PRODUCTS[type == BUSINESS ? 1 : 0];
+        for (Product p : products) if (p.type == type) return p;
+        return products.get(0);
+    }
+
+    /** Lấy sản phẩm theo mã; không còn trong danh mục (vừa bị ngừng) thì trả sản phẩm đầu tiên cùng loại. */
+    public static Product product(String key, int type) {
+        if (key != null) for (Product p : products) if (p.key.equals(key)) return p;
+        return product(type);
     }
 
     /** Viết lãi suất kiểu Việt Nam: 12 → "12%/năm", 10.5 → "10,5%/năm" (dấu phẩy thập phân). */
@@ -182,7 +220,7 @@ public final class Loans {
      */
     public static void submit(Activity a, LoanRequest req, String verifyToken, Api.Ok<Dto.Loan> ok, Api.Fail fail) {
         Dto.LoanReq b = new Dto.LoanReq();
-        b.product = req.type == BUSINESS ? "business" : "consumer";
+        b.product = req.productKey != null ? req.productKey : (req.type == BUSINESS ? "business" : "consumer");
         b.amount = req.amount;
         b.months = req.months;
         b.method = req.equalPayment ? "equal" : "declining";

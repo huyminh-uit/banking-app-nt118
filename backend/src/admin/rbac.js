@@ -35,7 +35,7 @@ const PERMISSIONS = {
         'promotions.request', 'approvals.own'],
     supervisor: ['customers.view', 'customers.reveal', 'customers.note', 'customers.lock', 'ekyc.review', 'loans.view', 'cards.view',
         'cards.unlock', 'tx.view', 'chat.handle', 'cases.handle', 'alerts.view', 'approvals.decide', 'reports.view',
-        'params.view', 'params.propose', 'promotions.view', 'promotions.end', 'assistant.view'],
+        'params.view', 'params.propose', 'promotions.view', 'promotions.end', 'assistant.view', 'loanproducts.propose'],
     director: ['customers.view', 'customers.reveal', 'loans.view', 'cards.view', 'tx.view', 'alerts.view', 'approvals.decide',
         'reports.view', 'params.view', 'audit.view', 'promotions.view', 'promotions.end', 'assistant.view'],
     compliance: ['customers.view', 'customers.reveal', 'customers.note', 'customers.lock', 'customers.unlock.request', 'loans.view',

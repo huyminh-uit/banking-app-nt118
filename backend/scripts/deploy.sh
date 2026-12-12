@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Cập nhật bản mới lên VPS: lấy code mới nhất, cài thư viện, cập nhật bảng, build web admin, khởi động lại API.
 # Chạy trên VM:  bash ~/banking-app/backend/scripts/deploy.sh
-# GitHub Actions (.github/workflows/deploy.yml) cũng gọi file này mỗi khi push thay đổi trong backend/.
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-$HOME/banking-app}"

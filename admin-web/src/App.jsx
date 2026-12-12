@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, auth, setOnExpired } from './api.js';
 import { can, setPermissions } from './session.js';
-import { Toasts, Modal, Button } from './ui.jsx';
+import { Toasts, Modal, Button, CatMark } from './ui.jsx';
 import Icon from './icons.jsx';
 import { go } from './route.js';
 import Login from './pages/Login.jsx';
@@ -24,6 +24,7 @@ import Alerts from './pages/Alerts.jsx';
 import Reports from './pages/Reports.jsx';
 import Broadcast from './pages/Broadcast.jsx';
 import Promotions from './pages/Promotions.jsx';
+import LoanProducts from './pages/LoanProducts.jsx';
 import Assistant from './pages/Assistant.jsx';
 import Params from './pages/Params.jsx';
 import Audit from './pages/Audit.jsx';
@@ -47,6 +48,7 @@ const MENU = [
     ]],
     ['Sản phẩm', [
         ['loans', 'Tín dụng', 'loan', ['loans.view'], 'loans'],
+        ['loanproducts', 'Sản phẩm vay', 'sliders', ['loans.view']],
         ['cards', 'Thẻ', 'card', ['cards.view'], 'credit'],
         ['transactions', 'Giao dịch', 'swap', ['tx.view']],
         ['promotions', 'Chương trình ưu đãi', 'gift', ['promotions.view']],
@@ -67,7 +69,7 @@ const MENU = [
 
 /** Đường dẫn → component của trang. */
 const PAGES = { dashboard: Dashboard, approvals: Approvals, customers: Customers, ekyc: Ekyc, loans: Loans, cards: Cards, transactions: Transactions,
-    chats: Chats, cases: Cases, alerts: Alerts, reports: Reports, broadcast: Broadcast, promotions: Promotions, assistant: Assistant, params: Params, audit: Audit, staff: Staff, account: Account };
+    chats: Chats, cases: Cases, alerts: Alerts, reports: Reports, broadcast: Broadcast, promotions: Promotions, loanproducts: LoanProducts, assistant: Assistant, params: Params, audit: Audit, staff: Staff, account: Account };
 
 /**
  * Đọc trang hiện tại từ phần # của địa chỉ và tự cập nhật khi nó đổi. '#/customers/12' → ['customers', '12']; không
@@ -177,7 +179,7 @@ export default function App() {
         <div className="layout">
             <aside className="side">
                 <div className="brand">
-                    <div className="logo">B</div>
+                    <div className="logo"><CatMark /></div>
                     <div>
                         <b>Banking App</b>
                         <small>Hệ thống vận hành nội bộ</small>

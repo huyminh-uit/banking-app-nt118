@@ -4,7 +4,8 @@ import java.io.Serializable;
 
 /** Thông tin khoản vay đang đăng ký, truyền qua các màn 73 → 74/80 → 75/81. */
 public class LoanRequest implements Serializable {
-    public int type;              // Loans.CONSUMER / Loans.BUSINESS
+    public int type;              // Loans.CONSUMER / Loans.BUSINESS (loại hồ sơ)
+    public String productKey;     // mã sản phẩm trên server (consumer, business, sp3...)
     public String purpose = "";
     public long amount;
     public int months;

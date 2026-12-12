@@ -51,6 +51,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; }
     width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; font-size: 18px;
     color: #fff; background: linear-gradient(135deg, #E8879F, #C2557A);
 }
+.logo svg { width: 80%; height: 80%; display: block; }
 .logo-lg { width: 64px; height: 64px; font-size: 32px; border-radius: 16px; }
 .logo-sm { width: 18px; height: 18px; font-size: 11px; border-radius: 5px; display: inline-grid; }
 nav { padding: 12px 10px; flex: 1; overflow-y: auto; }

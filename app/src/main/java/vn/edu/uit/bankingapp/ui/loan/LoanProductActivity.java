@@ -30,12 +30,18 @@ import vn.edu.uit.bankingapp.utils.Ui;
 public class LoanProductActivity extends AppCompatActivity {
 
     static final String EXTRA_TYPE = "type";
+    static final String EXTRA_KEY = "key";
     static final String EXTRA_AMOUNT = "amount";
     static final String EXTRA_TERM = "term";
 
     /** type: Loans.CONSUMER hoặc Loans.BUSINESS. */
     public static void open(Context c, int type) {
         c.startActivity(new Intent(c, LoanProductActivity.class).putExtra(EXTRA_TYPE, type));
+    }
+
+    /** Mở đúng 1 sản phẩm trong danh mục (từ màn Vay). */
+    public static void open(Context c, Loans.Product p) {
+        c.startActivity(new Intent(c, LoanProductActivity.class).putExtra(EXTRA_TYPE, p.type).putExtra(EXTRA_KEY, p.key));
     }
 
     private Loans.Product product;
@@ -61,7 +67,7 @@ public class LoanProductActivity extends AppCompatActivity {
         setContentView(R.layout.activity_loan_product);
         Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.topBar), findViewById(R.id.bottomBar));
 
-        product = Loans.product(getIntent().getIntExtra(EXTRA_TYPE, Loans.CONSUMER));
+        product = Loans.product(getIntent().getStringExtra(EXTRA_KEY), getIntent().getIntExtra(EXTRA_TYPE, Loans.CONSUMER));
         boolean business = product.type == Loans.BUSINESS;
         Ui.topBar(this, product.name);
 
@@ -71,11 +77,16 @@ public class LoanProductActivity extends AppCompatActivity {
                 : "Không cần tài sản đảm bảo · giải ngân trong 24h");
 
         LinearLayout benefits = findViewById(R.id.benefits);
+        // Hạn mức và kỳ hạn lấy theo sản phẩm (ngân hàng đổi trên web nội bộ thì ở đây đổi theo)
+        String limit = "Hạn mức đến " + Format.money(product.max) + " VND";
+        String range = product.terms.length == 1 ? "Kỳ hạn " + product.terms[0] + " tháng"
+                : "Kỳ hạn " + product.terms[0] + " – " + product.terms[product.terms.length - 1] + " tháng";
         String[] items = business
-                ? new String[]{"Hạn mức đến 1 tỷ, đến 300 triệu không cần tài sản đảm bảo",
-                "Kỳ hạn 12 – 60 tháng, ân hạn gốc đến 3 tháng",
+                ? new String[]{product.max > Loans.UNSECURED_MAX
+                        ? limit + ", đến " + Format.money(Loans.UNSECURED_MAX) + " VND không cần tài sản đảm bảo" : limit,
+                range + ", ân hạn gốc đến 3 tháng",
                 "AI phân tích dòng tiền bán hàng để đề xuất hạn mức"}
-                : new String[]{"Hạn mức đến 300.000.000 VND", "Kỳ hạn linh hoạt 6 – 36 tháng",
+                : new String[]{limit, range.replace("Kỳ hạn", "Kỳ hạn linh hoạt"),
                 "Tất toán trước hạn từ năm thứ 2 miễn phí"};
         for (String s : items) Lists.check(benefits, s);
 
@@ -106,6 +117,7 @@ public class LoanProductActivity extends AppCompatActivity {
             if (!valid()) return;
             apply.launch(new Intent(this, LoanApplyActivity.class)
                     .putExtra(EXTRA_TYPE, product.type)
+                    .putExtra(EXTRA_KEY, product.key)
                     .putExtra(EXTRA_AMOUNT, MoneyInput.value(edtAmount))
                     .putExtra(EXTRA_TERM, term));
         });

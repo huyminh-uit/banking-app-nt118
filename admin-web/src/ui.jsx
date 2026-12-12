@@ -281,3 +281,26 @@ export function FormModal({ title, confirmText = 'Gửi', kind = 'primary', wide
 export function Note({ tone = 'info', children }) {
     return <div className={'note note-' + tone}>{children}</div>;
 }
+
+/**
+ * Logo hình mèo của Banking App (cùng nét với biểu tượng app Android). Đặt bên trong ô .logo, tự co giãn theo ô.
+ * Mặc định là mèo trắng cho ô nền hồng; pink = true là mèo hồng cho ô nền trắng (cột trái trang đăng nhập).
+ */
+export function CatMark({ pink = false }) {
+    const head = pink ? '#C85A7E' : '#FFFFFF', face = pink ? '#FFFFFF' : '#8E3558', nose = pink ? '#FBE3EA' : '#E8769B';
+    const round = { strokeLinecap: 'round', strokeLinejoin: 'round' };
+    return (
+        <svg viewBox="20 30 68 50" aria-label="Banking App">
+            <path d="M34.5,53L36,35.5L50.5,45z" fill={head} stroke={head} strokeWidth="3" {...round} />
+            <path d="M73.5,53L72,35.5L57.5,45z" fill={head} stroke={head} strokeWidth="3" {...round} />
+            <path d="M32,59a22,17.5 0 1,0 44,0a22,17.5 0 1,0 -44,0z" fill={head} />
+            <path d="M38.6,47.2L39.2,40.4L45.2,44.6z" fill="#F4B4C9" stroke="#F4B4C9" strokeWidth="1.2" {...round} />
+            <path d="M69.4,47.2L68.8,40.4L62.8,44.6z" fill="#F4B4C9" stroke="#F4B4C9" strokeWidth="1.2" {...round} />
+            <path d="M43.7,58a2.3,3.1 0 1,0 4.6,0a2.3,3.1 0 1,0 -4.6,0z" fill={face} />
+            <path d="M59.7,58a2.3,3.1 0 1,0 4.6,0a2.3,3.1 0 1,0 -4.6,0z" fill={face} />
+            <path d="M52.2,64L55.8,64L54,66.2z" fill={nose} stroke={nose} strokeWidth="1.1" {...round} />
+            <path d="M54,66.6Q54,70.2 50.4,69.6M54,66.6Q54,70.2 57.6,69.6" fill="none" stroke={face} strokeWidth="1.3" {...round} />
+            <path d="M30.5,60L23,58.6M30.5,64L23,65.4M77.5,60L85,58.6M77.5,64L85,65.4" fill="none" stroke={head} strokeWidth="1.4" {...round} />
+        </svg>
+    );
+}

@@ -17,6 +17,7 @@ const notify = require('../services/notify');
 const ledger = require('../services/ledger');
 const cards = require('../routes/cards');
 const loans = require('../routes/loans');
+const loanProducts = require('../services/loanProducts');
 const { money, txCode } = require('../utils/format');
 const { bad, forbidden, notFound, conflict } = require('../utils/errors');
 
@@ -27,7 +28,8 @@ const TYPES = {
     refund: 'Hoàn tiền tra soát',
     broadcast: 'Gửi thông báo hàng loạt',
     promotion: 'Phát hành chương trình ưu đãi',
-    param_change: 'Thay đổi tham số hệ thống'
+    param_change: 'Thay đổi tham số hệ thống',
+    loan_product: 'Thay đổi danh mục sản phẩm vay'
 };
 
 /** Cấp duyệt theo giá trị: vượt hạn mức của Kiểm soát viên thì phải lên Giám đốc chi nhánh. */
@@ -66,7 +68,12 @@ const SELECT = `SELECT a.*, m.full_name AS maker_name, m.role AS maker_role, k.f
  */
 async function create(req, { type, userId = null, refType = null, refId = null, amount = 0, summary, payload = {}, note = null, level = null }) {
     const vn = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(2, 10).replace(/-/g, '');
-    const code = `PD${vn}-${crypto.randomInt(1000, 9999)}`;
+    // Mã yêu cầu = ngày + 4 số ngẫu nhiên nên trong 1 ngày có thể trùng: trùng thì bốc số khác
+    let code;
+    for (let i = 0; i < 10; i++) {
+        code = `PD${vn}-${crypto.randomInt(1000, 10000)}`;
+        if (!(await db.query('SELECT 1 FROM approvals WHERE code = $1', [code])).rows.length) break;
+    }
     let row;
     try {
         row = (await db.query(
@@ -170,6 +177,33 @@ const EXEC = {
                 SELECT id, 'promo', $1, $2, 'gift' FROM users WHERE status = 'active'`, [p.title, p.summary])).rowCount;
         }
         return `Đã phát hành ưu đãi ${code}` + (sent ? ` và gửi thông báo tới ${sent} khách hàng` : '');
+    },
+
+    /**
+     * Ghi thay đổi danh mục sản phẩm vay rồi nạp lại danh mục trong bộ nhớ để app thấy ngay. Sản phẩm thêm mới lấy mã
+     * sp3, sp4... từ sequence. Sửa điều kiện chỉ áp dụng cho hồ sơ nộp sau, khoản vay đã có giữ nguyên lãi suất cũ.
+     */
+    async loan_product(c, a, checker) {
+        const p = a.payload;
+        let msg;
+        if (p.action === 'create') {
+            const key = 'sp' + (await c.query(`SELECT nextval('loan_product_seq') AS n`)).rows[0].n;
+            await c.query(`INSERT INTO loan_products (key, kind, name, rate, terms, min_amount, max_amount, created_by, approved_by)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [key, p.kind, p.name, p.rate, p.terms, p.min, p.max, a.maker_id, checker.id]);
+            msg = `Đã thêm sản phẩm vay "${p.name}" (mã ${key})`;
+        } else if (p.action === 'update') {
+            const r = await c.query(`UPDATE loan_products SET name = $2, rate = $3, terms = $4, min_amount = $5, max_amount = $6,
+                created_by = $7, approved_by = $8, updated_at = now() WHERE key = $1`, [p.key, p.name, p.rate, p.terms, p.min, p.max, a.maker_id, checker.id]);
+            if (!r.rowCount) throw notFound('Không tìm thấy sản phẩm vay');
+            msg = `Đã cập nhật sản phẩm vay "${p.name}"`;
+        } else {
+            const r = await c.query(`UPDATE loan_products SET status = $2, created_by = $3, approved_by = $4, updated_at = now() WHERE key = $1`,
+                [p.key, p.action === 'stop' ? 'stopped' : 'active', a.maker_id, checker.id]);
+            if (!r.rowCount) throw notFound('Không tìm thấy sản phẩm vay');
+            msg = p.action === 'stop' ? `Đã ngừng nhận hồ sơ mới cho "${p.name}"` : `Đã mở lại sản phẩm "${p.name}"`;
+        }
+        await loanProducts.reload(c);
+        return msg;
     },
 
     async param_change(c, a, checker) {

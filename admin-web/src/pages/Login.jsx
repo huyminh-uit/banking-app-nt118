@@ -11,7 +11,7 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { api, auth } from '../api.js';
-import { ErrorBox } from '../ui.jsx';
+import { ErrorBox, CatMark } from '../ui.jsx';
 
 /**
  * Quy tắc mật khẩu hiện dưới ô nhập. Chỉ là chữ hướng dẫn; kiểm tra thật nằm ở server, đổi quy tắc thì phải sửa cả 2
@@ -83,7 +83,7 @@ export default function Login({ onLogin, notice }) {
     return (
         <div className="login">
             <div className="login-side">
-                <div className="logo logo-lg">B</div>
+                <div className="logo logo-lg"><CatMark pink /></div>
                 <h1>Banking App</h1>
                 <p>Hệ thống vận hành nội bộ: định danh khách hàng, thẩm định và phê duyệt tín dụng, quản lý thẻ, tra soát, giám sát giao dịch.</p>
                 <ul className="login-points">

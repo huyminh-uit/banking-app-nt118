@@ -616,6 +616,31 @@ CREATE TABLE IF NOT EXISTS promotions (
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
+-- Danh mục sản phẩm vay hiện trên app. Kiểm soát viên đề xuất thêm / sửa / ngừng trên web nội bộ, Giám đốc chi nhánh
+-- duyệt thì mới ghi vào bảng này. kind quyết định mẫu hồ sơ khách phải khai: consumer (thu nhập cá nhân) hoặc business
+-- (hộ kinh doanh, được dùng tài sản đảm bảo). Khoản vay đã giải ngân giữ lãi suất riêng của nó (cột loans.rate), đổi
+-- lãi suất sản phẩm chỉ áp dụng cho hồ sơ nộp sau.
+-- created_by / approved_by cố ý không đặt khoá ngoại tới staff: bộ kiểm thử TRUNCATE staff CASCADE sẽ xoá luôn bảng
+-- nào tham chiếu tới staff, mà danh mục sản phẩm thì không được mất.
+CREATE TABLE IF NOT EXISTS loan_products (
+    key         VARCHAR(10)  PRIMARY KEY,                 -- consumer | business | sp3, sp4... (sản phẩm thêm sau)
+    kind        VARCHAR(10)  NOT NULL,                    -- consumer | business
+    name        VARCHAR(60)  NOT NULL,
+    rate        NUMERIC(4,1) NOT NULL,                    -- %/năm
+    terms       INT[]        NOT NULL,                    -- các kỳ hạn cho chọn (tháng)
+    min_amount  BIGINT       NOT NULL,
+    max_amount  BIGINT       NOT NULL,
+    status      VARCHAR(10)  NOT NULL DEFAULT 'active',   -- active | stopped (ngừng nhận hồ sơ mới)
+    created_by  BIGINT,
+    approved_by BIGINT,
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+INSERT INTO loan_products (key, kind, name, rate, terms, min_amount, max_amount) VALUES
+    ('consumer', 'consumer', 'Vay tiêu dùng tín chấp', 12, '{6,12,24,36}', 10000000, 300000000),
+    ('business', 'business', 'Vay vốn kinh doanh', 10.5, '{12,24,36,60}', 10000000, 1000000000)
+ON CONFLICT (key) DO NOTHING;
+CREATE SEQUENCE IF NOT EXISTS loan_product_seq START 3;
+
 -- Phần hoàn tiền của chương trình ưu đãi. apply_to để trống = chương trình chỉ là thông báo, không hoàn tiền.
 -- Tiền hoàn lấy từ ngân sách (budget) mà kiểm soát viên đã duyệt cho chương trình; spent = số đã chi.
 ALTER TABLE promotions ADD COLUMN IF NOT EXISTS apply_to VARCHAR(10);      -- bill | electric | water | internet | tv | topup

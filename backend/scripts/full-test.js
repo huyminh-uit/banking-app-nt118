@@ -868,10 +868,12 @@ async function main() {
         let payer = null, pElec = null, pOther = null;
         for (const who of [nhi, duy, minh]) {
             const mine = (await call('GET', '/payments/bills', null, who.accessToken)).body.filter((x) => !x.paid);
-            if (mine.some((x) => x.service === 'electric') && mine.some((x) => x.service !== 'electric')) {
+            const e1 = mine.find((x) => x.service === 'electric'), o1 = mine.find((x) => x.service !== 'electric');
+            // phải đủ tiền trả cả 2 hoá đơn, không thì bước dưới hỏng vì thiếu số dư chứ không phải vì hoàn tiền sai
+            if (e1 && o1 && await balanceOf(who.accessToken) >= e1.amount + o1.amount) {
                 payer = who;
-                pElec = mine.find((x) => x.service === 'electric');
-                pOther = mine.find((x) => x.service !== 'electric');
+                pElec = e1;
+                pOther = o1;
                 break;
             }
         }
@@ -887,6 +889,56 @@ async function main() {
         assert(JSON.stringify(r.body).includes('Bạn được hoàn'), 'Khách nhận thông báo được hoàn tiền');
         r = await call('GET', '/admin/promotions', null, T.director);
         await call('POST', `/admin/promotions/${r.body.items[0].id}/end`, { reason: 'Kết thúc sau khi thử' }, T.supervisor);
+
+        console.log('Danh mục sản phẩm vay (Kiểm soát viên đề xuất – Giám đốc duyệt – app thấy ngay)');
+        r = await call('GET', '/loans/products', null, minh.accessToken);
+        assert(r.status === 200 && r.body.products.length === 2 && r.body.products[0].key === 'consumer' && r.body.products[0].rate === 12
+            && r.body.products[1].kind === 'business', 'App lấy 2 sản phẩm vay ban đầu từ server', r.body);
+        const np = { action: 'create', kind: 'consumer', name: 'Vay mua xe máy trả góp', rate: 9.5, terms: [12, 6, 18], min: 5000000, max: 80000000,
+            note: 'Sản phẩm mới theo kế hoạch kinh doanh quý 1' };
+        r = await call('POST', '/admin/loan-products', np, T.credit);
+        assert(r.status === 403, 'Chuyên viên thẩm định không tự đề xuất sản phẩm vay');
+        r = await call('POST', '/admin/loan-products', { ...np, rate: 80 }, T.supervisor);
+        assert(r.status === 400 && r.body.error.code === 'INVALID_PRODUCT', 'Lãi suất ngoài khoảng cho phép bị từ chối');
+        r = await call('POST', '/admin/loan-products', { ...np, note: '' }, T.supervisor);
+        assert(r.status === 400 && r.body.error.code === 'NOTE_REQUIRED', 'Đề xuất phải có lý do');
+        r = await call('POST', '/admin/loan-products', np, T.supervisor);
+        assert(r.status === 201 && r.body.approvalCode, 'Kiểm soát viên đề xuất thêm sản phẩm vay', r.body);
+        let lpCode = r.body.approvalCode;
+        r = await call('GET', '/loans/products', null, minh.accessToken);
+        assert(r.body.products.length === 2, 'Chưa duyệt thì app chưa thấy sản phẩm mới');
+        r = await decide(lpCode, T.supervisor);
+        assert(r.status === 403, 'Người đề xuất không tự duyệt sản phẩm của mình');
+        r = await decide(lpCode, T.director);
+        assert(r.status === 200, 'Giám đốc chi nhánh duyệt sản phẩm vay mới', r.body);
+        r = await call('GET', '/loans/products', null, minh.accessToken);
+        const added = r.body.products.find((x) => x.name === np.name);
+        assert(r.body.products.length === 3 && added && added.key.startsWith('sp') && added.rate === 9.5
+            && JSON.stringify(added.terms) === '[6,12,18]' && added.max === 80000000, 'App thấy ngay sản phẩm vừa được duyệt', r.body);
+        const upd = { action: 'update', key: 'consumer', name: 'Vay tiêu dùng tín chấp', rate: 11.5, terms: [6, 12, 24, 36], min: 10000000, max: 300000000,
+            note: 'Giảm lãi suất theo biểu lãi suất mới' };
+        r = await call('POST', '/admin/loan-products', upd, T.supervisor);
+        assert(r.status === 201, 'Đề xuất đổi lãi suất sản phẩm đang chạy', r.body);
+        lpCode = r.body.approvalCode;
+        r = await call('POST', '/admin/loan-products', { ...upd, rate: 11 }, T.supervisor);
+        assert(r.status === 409 && r.body.error.code === 'ALREADY_PENDING', 'Mỗi sản phẩm chỉ có 1 đề xuất chờ duyệt');
+        r = await decide(lpCode, T.director);
+        r = await call('GET', '/loans/products', null, minh.accessToken);
+        assert(r.body.products[0].rate === 11.5, 'Lãi suất mới có hiệu lực sau khi duyệt', r.body.products[0]);
+        r = await call('GET', '/loans', null, minh.accessToken);
+        assert(r.body.items.every((l) => l.product !== 'consumer' || l.rate !== 11.5), 'Khoản vay đã có giữ nguyên lãi suất cũ');
+        r = await call('POST', '/admin/loan-products', { action: 'stop', key: added.key, note: 'Ngừng sản phẩm sau đợt thử nghiệm' }, T.supervisor);
+        r = await decide(r.body.approvalCode, T.director);
+        assert(r.status === 200, 'Duyệt ngừng nhận hồ sơ của 1 sản phẩm', r.body);
+        r = await call('GET', '/loans/products', null, minh.accessToken);
+        assert(r.body.products.length === 2 && !r.body.products.some((x) => x.key === added.key), 'Sản phẩm đã ngừng không còn hiện trên app');
+        r = await call('GET', '/admin/loan-products', null, T.credit);
+        assert(r.status === 200 && r.body.items.length === 3 && r.body.items.find((x) => x.key === added.key).status === 'stopped'
+            && r.body.canPropose === false, 'Web nội bộ vẫn giữ sản phẩm đã ngừng để tra cứu', r.body);
+        // trả lãi suất về như cũ cho các bước sau
+        r = await call('POST', '/admin/loan-products', { ...upd, rate: 12, note: 'Trả lại mức lãi suất ban đầu' }, T.supervisor);
+        r = await decide(r.body.approvalCode, T.director);
+        assert(r.status === 200, 'Đưa lãi suất về mức ban đầu', r.body);
 
         console.log('Trợ lý AI (LLM qua máy chủ, dữ liệu thật của khách, giám sát trên web nội bộ)');
         // người khác chuyển khoản kèm nội dung cố tình "ra lệnh" cho trợ lý

@@ -151,6 +151,7 @@ router.use(require('./ekyc').router);
 router.use(require('./credit').router);
 router.use(require('./ops').router);
 router.use(require('./promotions').router);
+router.use(require('./loanProducts').router);
 router.use(require('./cases').router);
 router.use(require('./alerts').router);
 router.use(require('./reports').router);

@@ -264,6 +264,9 @@ public interface ApiService {
     @GET("loans")
     Call<Dto.LoanList> loans();
 
+    @GET("loans/products")
+    Call<Dto.LoanProductList> loanProducts();
+
     @GET("loans/{code}")
     Call<Dto.Loan> loan(@Path("code") String code);
 

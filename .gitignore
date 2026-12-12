@@ -17,8 +17,6 @@ local.properties
 # Cấu hình riêng từng máy, không đẩy lên để 3 người không bị xung đột
 /.idea/
 /app/build
-# Thư mục tạm, không thuộc project
-Claude outputs/
 
 # Backend: thư viện cài bằng npm và file cấu hình chứa mật khẩu
 backend/node_modules/

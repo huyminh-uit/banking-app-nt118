@@ -21,6 +21,7 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 
 
+import vn.edu.uit.bankingapp.data.Loans;
 import vn.edu.uit.bankingapp.data.api.TokenStore;
 import vn.edu.uit.bankingapp.push.Push;
 import vn.edu.uit.bankingapp.ui.OfflineActivity;
@@ -76,6 +77,8 @@ public class MainActivity extends AppCompatActivity {
         }
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
+        // Lấy sẵn danh mục sản phẩm vay để các lối tắt "Tiêu dùng", "Kinh doanh" mở ra đúng lãi suất hiện hành
+        Loans.loadProducts(this, () -> { });
 
         nav = findViewById(R.id.bottom_nav);
         FloatingActionButton fabQr = findViewById(R.id.fab_qr);

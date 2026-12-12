@@ -72,6 +72,7 @@ export const ACTIONS = {
     REQUEST_CUSTOMER_UNLOCK: 'Đề nghị mở khoá', APPROVE_CUSTOMER_UNLOCK: 'Duyệt mở khoá', DECLINE_CUSTOMER_UNLOCK: 'Không duyệt mở khoá',
     REQUEST_REFUND: 'Đề nghị hoàn tiền', APPROVE_REFUND: 'Duyệt hoàn tiền', DECLINE_REFUND: 'Không duyệt hoàn tiền',
     REQUEST_BROADCAST: 'Đề nghị gửi thông báo', APPROVE_BROADCAST: 'Duyệt gửi thông báo', DECLINE_BROADCAST: 'Không duyệt thông báo',
+    REQUEST_LOAN_PRODUCT: 'Đề xuất sản phẩm vay', APPROVE_LOAN_PRODUCT: 'Duyệt sản phẩm vay', DECLINE_LOAN_PRODUCT: 'Không duyệt sản phẩm vay',
     REQUEST_PARAM_CHANGE: 'Đề nghị đổi tham số', APPROVE_PARAM_CHANGE: 'Duyệt đổi tham số', DECLINE_PARAM_CHANGE: 'Không duyệt đổi tham số',
     CANCEL_REQUEST: 'Rút yêu cầu', ASSIGN_CASE: 'Nhận phiếu tra soát', RESOLVE_CASE: 'Đóng phiếu tra soát', REJECT_CASE: 'Từ chối khiếu nại',
     CONFIRM_ALERT: 'Xác nhận cảnh báo', CLEAR_ALERT: 'Bỏ qua cảnh báo', RUN_RECONCILIATION: 'Chạy đối soát', EXPORT_TRANSACTIONS: 'Xuất sao kê',

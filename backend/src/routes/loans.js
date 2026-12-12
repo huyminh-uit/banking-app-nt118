@@ -16,6 +16,7 @@ const documents = require('./documents');
 const notify = require('../services/notify');
 const ledger = require('../services/ledger');
 const calc = require('../services/loanCalc');
+const loanProducts = require('../services/loanProducts');
 const scoring = require('../services/scoring');
 const params = require('../admin/params');
 const { verify } = require('../utils/tokens');
@@ -66,7 +67,7 @@ function summary(l) {
 function loanJson(l, withRows = false) {
     const s = summary(l);
     const out = {
-        code: l.code, product: l.product, productName: calc.PRODUCTS[l.product].name, amount: l.amount,
+        code: l.code, product: l.product, productName: (calc.PRODUCTS[l.product] || { name: l.product }).name, amount: l.amount,
         months: l.months, rate: Number(l.rate), method: l.method, purpose: l.purpose, status: l.status, reason: l.reason,
         firstDue: dateOnly(l.first_due), paidPeriods: l.paid_periods, paidPrincipal: l.paid_principal, paidInterest: l.paid_interest,
         remainingPrincipal: s.remainingPrincipal, autoDebit: l.auto_debit, next: s.next, overdue: s.overdue,
@@ -95,9 +96,13 @@ router.get('/', wrap(async (req, res) => {
 }));
 
 // GET /loans/products — sản phẩm vay (lãi suất, kỳ hạn)
-router.get('/products', (req, res) => res.json({
-    products: Object.entries(calc.PRODUCTS).map(([key, p]) => ({ key, ...p })),
-    unsecuredMax: calc.UNSECURED_MAX, savingsDiscount: calc.SAVINGS_DISCOUNT, payDay: calc.PAY_DAY, prepayFee: PREPAY_FEE
+// Chỉ trả các sản phẩm đang nhận hồ sơ; danh mục do ngân hàng quản lý trên web nội bộ (mục Sản phẩm vay)
+router.get('/products', wrap(async (req, res) => {
+    await loanProducts.ensure();
+    res.json({
+        products: loanProducts.active(),
+        unsecuredMax: calc.UNSECURED_MAX, savingsDiscount: calc.SAVINGS_DISCOUNT, payDay: calc.PAY_DAY, prepayFee: PREPAY_FEE
+    });
 }));
 
 // GET /loans/:code — chi tiết + lịch trả nợ
@@ -146,9 +151,11 @@ router.post('/', wrap(async (req, res) => {
     }
     if (u.ekyc_status !== 'verified') throw forbidden('EKYC_REQUIRED', 'Vui lòng xác thực CCCD trước khi vay');
 
+    await loanProducts.ensure();
     const productKey = v.str(req.body.product);
     const p = calc.PRODUCTS[productKey];
     if (!p) throw bad('INVALID_PRODUCT', 'Sản phẩm vay không hợp lệ');
+    if (p.status !== 'active') throw bad('PRODUCT_STOPPED', 'Sản phẩm vay này đã ngừng nhận hồ sơ mới');
     const amount = v.amount(req.body.amount);
     if (amount < p.min || amount > p.max) throw bad('INVALID_AMOUNT', `Số tiền vay từ ${money(p.min)} đến ${money(p.max)} VND`);
     const months = Number(req.body.months);
@@ -158,7 +165,7 @@ router.post('/', wrap(async (req, res) => {
     let rate = p.rate;
     let collateral = null;
     const col = v.str(req.body.collateral);
-    if (productKey === 'business') {
+    if (p.kind === 'business') {
         if (col === 'savings') {
             const code = v.str(req.body.savingsCode);
             const s = (await db.query(`SELECT * FROM savings WHERE user_id = $1 AND status = 'open' ${code ? 'AND code = $2' : ''}
@@ -191,7 +198,7 @@ router.post('/', wrap(async (req, res) => {
             [code, u.id, productKey, amount, months, rate, method, v.str(req.body.purpose).slice(0, 200) || null,
                 income, v.str(req.body.job).slice(0, 60) || null, collateral, biz, score]);
         // Giấy tờ bắt buộc: vay tiêu dùng cần sao kê lương, vay kinh doanh cần giấy đăng ký hộ kinh doanh
-        await documents.attach(c, u.id, req.body.documentIds, { loanId: r.rows[0].id, required: [productKey === 'business' ? 'business_license' : 'salary'] });
+        await documents.attach(c, u.id, req.body.documentIds, { loanId: r.rows[0].id, required: [p.kind === 'business' ? 'business_license' : 'salary'] });
         await notify.add(c, u.id, {
             type: 'system', icon: 'info', title: 'Đã nhận hồ sơ vay',
             body: `Hồ sơ ${code} (${money(amount)} VND, ${months} tháng) đang được thẩm định trong 1–2 ngày làm việc.`

@@ -68,7 +68,8 @@ public class LoanApplyActivity extends AppCompatActivity {
         setContentView(R.layout.activity_loan_apply);
         Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.topBar), findViewById(R.id.bottomBar));
 
-        product = Loans.product(getIntent().getIntExtra(LoanProductActivity.EXTRA_TYPE, Loans.CONSUMER));
+        product = Loans.product(getIntent().getStringExtra(LoanProductActivity.EXTRA_KEY),
+                getIntent().getIntExtra(LoanProductActivity.EXTRA_TYPE, Loans.CONSUMER));
         business = product.type == Loans.BUSINESS;
         Ui.topBar(this, business ? "Đăng ký vay kinh doanh" : "Đăng ký vay tiêu dùng");
         Steps.show(findViewById(R.id.main), 1, "Khoản vay", business ? "Kinh doanh" : "Hồ sơ", "Xác nhận");
@@ -147,6 +148,7 @@ public class LoanApplyActivity extends AppCompatActivity {
 
         LoanRequest req = new LoanRequest();
         req.type = product.type;
+        req.productKey = product.key;
         String[] purposes = business ? PURPOSE_BUSINESS : PURPOSE_CONSUMER;
         req.purpose = purposes[Math.max(0, Chips.selected(chipPurpose))];
         req.amount = amount;

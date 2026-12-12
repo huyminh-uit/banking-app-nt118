@@ -33,16 +33,14 @@ backend/
 │   └── seed.js              # npm run db:seed (3 tài khoản của nhóm + lịch sử giao dịch)
 ├── scripts/
 │   ├── setup-server.sh      # cài VPS lần đầu
-│   ├── deploy.sh            # cập nhật bản mới (GitHub Actions cũng gọi file này)
-│   ├── smoke-test.js        # chạy thử các luồng chính (65 kiểm tra)
+│   ├── deploy.sh            # cập nhật bản mới
+│   ├── smoke-test.js        # chạy thử các luồng chính (71 kiểm tra)
 │   └── full-test.js         # kiểm tra toàn bộ chức năng + web nội bộ (chỉ chạy ở CSDL localhost)
 ├── postman/BankingApp.postman_collection.json
 └── ecosystem.config.js      # cấu hình pm2
 ```
 
 ## Chạy trên máy mình (để code / test)
-
-> Hướng dẫn từng bước cho người chạy lại lần đầu (kèm app Android và Postman): xem `HUONG_DAN_CHAY_LAI.md` ở thư mục gốc.
 
 1. Cài NodeJS 20 và PostgreSQL. Tạo database:
    ```sql
@@ -98,17 +96,7 @@ Xong thì kiểm tra: `curl https://<ten-mien>/api/v1/health`
 
 ### 4. Cập nhật bản mới
 
-Cách 1 – tự động: push code lên nhánh `main` (có thay đổi trong `backend/`) → GitHub Actions SSH vào VM chạy `deploy.sh`.
-Bật 1 lần: trên GitHub bấm **Add file → Create new file**, đặt tên `.github/workflows/deploy.yml`, dán nội dung file
-`backend/scripts/github-deploy.yml` rồi Commit. Sau đó thêm 3 secret (Settings → Secrets and variables → Actions):
-
-| Secret | Giá trị |
-|---|---|
-| `VPS_HOST` | tên miền VM |
-| `VPS_USER` | `azureuser` |
-| `VPS_KEY` | nội dung private key SSH dùng để đăng nhập VM |
-
-Cách 2 – bằng tay: `ssh` vào VM rồi chạy `bash ~/banking-app/backend/scripts/deploy.sh`
+Đẩy code lên nhánh `main` trên GitHub, sau đó `ssh` vào VM rồi chạy `bash ~/banking-app/backend/scripts/deploy.sh`
 
 ### Lệnh hay dùng trên VM
 

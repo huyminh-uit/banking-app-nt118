@@ -4,7 +4,7 @@
  */
 import React, { useState } from 'react';
 import { api } from '../api.js';
-import { Card, Button, ErrorBox, Confirm, toast } from '../ui.jsx';
+import { Card, Button, ErrorBox, Confirm, toast, CatMark } from '../ui.jsx';
 
 /** Server trả về mã tờ trình và số khách dự kiến nhận để người soạn biết quy mô trước khi nội dung được duyệt. */
 export default function Broadcast() {
@@ -37,7 +37,7 @@ export default function Broadcast() {
             <Card title="Xem trước trên điện thoại">
                 <div className="phone-preview">
                     <div className="notif">
-                        <div className="notif-app"><span className="logo logo-sm">B</span> Banking App · bây giờ</div>
+                        <div className="notif-app"><span className="logo logo-sm"><CatMark /></span> Banking App · bây giờ</div>
                         <b>{title || 'Tiêu đề thông báo'}</b>
                         <p>{body || 'Nội dung thông báo hiển thị ở đây.'}</p>
                     </div>

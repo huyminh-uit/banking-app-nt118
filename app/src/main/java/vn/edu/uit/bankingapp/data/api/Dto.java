@@ -535,6 +535,18 @@ public final class Dto {
         public PromoReward reward;           // null: chương trình chỉ để thông báo, không hoàn tiền
     }
 
+    /** GET /loans/products: danh mục sản phẩm vay đang nhận hồ sơ (ngân hàng quản lý trên web nội bộ). */
+    public static class LoanProductList {
+        public List<LoanProduct> products;
+    }
+
+    public static class LoanProduct {
+        public String key, kind, name;       // kind: consumer | business
+        public double rate;
+        public int[] terms;
+        public long min, max;
+    }
+
     /** Mức hoàn tiền của 1 chương trình ưu đãi. */
     public static class PromoReward implements Serializable {
         public String applyTo, applyToName;  // loại thanh toán được hoàn (bill, electric, topup...) và tên hiển thị

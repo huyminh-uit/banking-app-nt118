@@ -30,7 +30,7 @@ public class LoansActivity extends AppCompatActivity {
         c.startActivity(new Intent(c, LoansActivity.class));
     }
 
-    /** Phần trên: 2 sản phẩm vay cố định. Phần "khoản vay của tôi" tải ở onResume. */
+    /** Phần trên: danh mục sản phẩm vay lấy từ server. Phần "khoản vay của tôi" tải ở onResume. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -39,11 +39,28 @@ public class LoansActivity extends AppCompatActivity {
         Ui.applyInsets(findViewById(R.id.main), findViewById(R.id.topBar), findViewById(R.id.content));
         Ui.topBar(this, "Vay");
 
-        LinearLayout products = findViewById(R.id.products);
-        addProduct(products, R.drawable.ic_user, R.color.primary, R.color.primary_soft, "Vay tiêu dùng tín chấp",
-                "Đến 300 triệu · lãi từ 12%/năm · không cần tài sản", Loans.CONSUMER);
-        addProduct(products, R.drawable.ic_trend, R.color.teal, R.color.teal_soft, "Vay vốn kinh doanh",
-                "Đến 1 tỷ · lãi từ 10,5%/năm · cho hộ kinh doanh", Loans.BUSINESS);
+        buildProducts();                          // vẽ ngay bằng danh mục đang có
+        Loans.loadProducts(this, this::buildProducts);   // rồi vẽ lại khi server trả danh mục mới nhất
+    }
+
+    /** Vẽ danh sách sản phẩm vay. Sản phẩm hộ kinh doanh dùng icon và màu khác cho dễ phân biệt. */
+    private void buildProducts() {
+        LinearLayout box = findViewById(R.id.products);
+        box.removeAllViews();
+        for (Loans.Product p : Loans.products()) {
+            boolean biz = p.type == Loans.BUSINESS;
+            String sub = "Đến " + shortMoney(p.max) + " · lãi từ " + p.rateText() + " · "
+                    + (biz ? "cho hộ kinh doanh" : "không cần tài sản");
+            addProduct(box, biz ? R.drawable.ic_trend : R.drawable.ic_user, biz ? R.color.teal : R.color.primary,
+                    biz ? R.color.teal_soft : R.color.primary_soft, p.longName, sub, p);
+        }
+    }
+
+    /** 300.000.000 → "300 triệu", 1.000.000.000 → "1 tỷ", 1.500.000.000 → "1,5 tỷ" */
+    private static String shortMoney(long v) {
+        double n = v >= 1_000_000_000L ? v / 1_000_000_000.0 : v / 1_000_000.0;
+        String num = n == Math.floor(n) ? String.valueOf((long) n) : String.valueOf(Math.round(n * 10) / 10.0).replace('.', ',');
+        return num + (v >= 1_000_000_000L ? " tỷ" : " triệu");
     }
 
     /** Tải lại danh sách hồ sơ + khoản vay (vừa gửi hồ sơ mới, vừa trả nợ...). */
@@ -54,7 +71,7 @@ public class LoansActivity extends AppCompatActivity {
     }
 
     /** 1 dòng sản phẩm vay, bấm vào mở màn giới thiệu + tính thử. */
-    private void addProduct(LinearLayout parent, int icon, int color, int soft, String title, String sub, int type) {
+    private void addProduct(LinearLayout parent, int icon, int color, int soft, String title, String sub, Loans.Product p) {
         View row = getLayoutInflater().inflate(R.layout.item_account_row, parent, false);
         row.findViewById(R.id.iconBox).setBackgroundTintList(Ui.tint(this, soft));
         ImageView iv = row.findViewById(R.id.ivIcon);
@@ -66,7 +83,7 @@ public class LoansActivity extends AppCompatActivity {
         arrow.setText("›");
         arrow.setTextSize(22);
         arrow.setTextColor(Ui.color(this, R.color.text_muted));
-        row.setOnClickListener(v -> LoanProductActivity.open(this, type));
+        row.setOnClickListener(v -> LoanProductActivity.open(this, p));
         parent.addView(row);
     }
 

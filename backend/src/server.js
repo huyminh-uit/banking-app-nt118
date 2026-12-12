@@ -17,6 +17,9 @@ const face = require('./services/face');
 const alerts = require('./admin/alerts');
 const assistant = require('./routes/assistant');
 
+// Nạp danh mục sản phẩm vay từ CSDL ngay khi khởi động (lỗi thì dùng 2 sản phẩm mặc định trong loanCalc.js)
+require('./services/loanProducts').reload().catch((e) => console.error('Chưa nạp được danh mục sản phẩm vay: ' + e.message));
+
 const server = app.listen(config.port, process.env.HOST || '127.0.0.1', () => {
     console.log(`Banking App API chạy ở cổng ${config.port} (${config.env})`);
 });

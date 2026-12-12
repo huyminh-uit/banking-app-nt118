@@ -6,9 +6,11 @@
  */
 const PAY_DAY = 15;
 
+// Danh mục sản phẩm vay đang dùng. 2 dòng dưới là giá trị ban đầu; khi server chạy, services/loanProducts.js nạp
+// danh mục từ bảng loan_products đè lên object này (giữ nguyên object để mọi nơi đang đọc PRODUCTS thấy ngay bản mới).
 const PRODUCTS = {
-    consumer: { name: 'Vay tiêu dùng tín chấp', rate: 12, terms: [6, 12, 24, 36], min: 10000000, max: 300000000 },
-    business: { name: 'Vay vốn kinh doanh', rate: 10.5, terms: [12, 24, 36, 60], min: 10000000, max: 1000000000 }
+    consumer: { kind: 'consumer', name: 'Vay tiêu dùng tín chấp', rate: 12, terms: [6, 12, 24, 36], min: 10000000, max: 300000000, status: 'active' },
+    business: { kind: 'business', name: 'Vay vốn kinh doanh', rate: 10.5, terms: [12, 24, 36, 60], min: 10000000, max: 1000000000, status: 'active' }
 };
 const UNSECURED_MAX = 300000000;   // vay kinh doanh không tài sản đảm bảo tối đa 300 triệu
 const SAVINGS_DISCOUNT = 1.5;      // thế chấp sổ tiết kiệm giảm 1,5%/năm

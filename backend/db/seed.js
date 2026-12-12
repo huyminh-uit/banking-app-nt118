@@ -130,6 +130,13 @@ async function run() {
         if (reset) {
             await c.query(`TRUNCATE bills, savings, notifications, recipients, otp_codes, sessions, transactions,
                 accounts, users, external_accounts, banks RESTART IDENTITY CASCADE`);
+            // Danh mục sản phẩm vay về lại 2 sản phẩm ban đầu (bỏ các sản phẩm đã thêm, trả lãi suất / kỳ hạn gốc)
+            await c.query(`DELETE FROM loan_products WHERE key NOT IN ('consumer', 'business')`);
+            await c.query(`UPDATE loan_products SET name = 'Vay tiêu dùng tín chấp', rate = 12, terms = '{6,12,24,36}', min_amount = 10000000,
+                max_amount = 300000000, status = 'active', created_by = NULL, approved_by = NULL WHERE key = 'consumer'`);
+            await c.query(`UPDATE loan_products SET name = 'Vay vốn kinh doanh', rate = 10.5, terms = '{12,24,36,60}', min_amount = 10000000,
+                max_amount = 1000000000, status = 'active', created_by = NULL, approved_by = NULL WHERE key = 'business'`);
+            await c.query(`ALTER SEQUENCE loan_product_seq RESTART WITH 3`);
         }
         const existing = await c.query('SELECT COUNT(*)::int AS n FROM users');
         if (existing.rows[0].n > 0 && !reset) {
