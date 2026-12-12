@@ -98,6 +98,9 @@ Xong thì kiểm tra: `curl https://<ten-mien>/api/v1/health`
 
 Đẩy code lên nhánh `main` trên GitHub, sau đó `ssh` vào VM rồi chạy `bash ~/banking-app/backend/scripts/deploy.sh`
 
+Chạy xong script in ra dòng `Deploy thành công` kèm giờ và mã commit đang chạy. Muốn kiểm tra lại thì gọi thử ngay trên VM:
+`curl -s http://127.0.0.1:3000/api/v1/health` (phải trả về `"status":"ok"`).
+
 ### Lệnh hay dùng trên VM
 
 ```bash
